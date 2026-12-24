@@ -39,7 +39,7 @@ test('picker routes: enabled hosts redacted, browse, create returns placeholderP
 
   const picker = await call('/dsh-ssh/picker', 'GET');
   assert.equal(picker.status, 200);
-  assert.equal(picker.payload.slot, 'sidebar.workspaces.header.action');
+  assert.deepEqual(picker.payload.slots, ['sidebar.workspaces.directoryFlow','conversation.hero.workspace.directoryFlow','workspace.picker.directoryFlow']);
   assert.deepEqual(picker.payload.hosts.map((h) => h.name), ['vps'], 'enabled only');
   assert.equal(JSON.stringify(picker.payload).includes('topsecret'), false);
   assert.equal(JSON.stringify(picker.payload).includes('password'), false);
@@ -63,6 +63,10 @@ test('picker routes: enabled hosts redacted, browse, create returns placeholderP
   );
   assert.equal(JSON.stringify(created.payload).includes('topsecret'), false);
 
+  const local = await call('/dsh-ssh/local/browse', 'POST', { path: '~' });
+  assert.equal(local.status, 200);
+  assert.ok(local.payload.result.path.length > 1);
+  assert.ok(Array.isArray(local.payload.result.dirs));
   const cross = await call('/dsh-ssh/picker/create', 'POST',
     { name: 'evil', host: 'vps', remotePath: '~/project' },
     { host: 'localhost:3000', origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' });
@@ -91,7 +95,7 @@ function loadClient() {
   return mod;
 }
 
-test('client registers header action slot next to Add workspace', () => {
+test('client registers directoryFlow slots at priority -100 (dsh-remote mechanism)', () => {
   const mod = loadClient();
   const injections = [];
   mod.apply({
@@ -103,34 +107,43 @@ test('client registers header action slot next to Add workspace', () => {
     effect: (fn) => fn(),
   });
   assert.deepEqual(injections.map((i) => i.slot), [
-    'settings.section', 'sidebar.workspaces.header.action',
+    'settings.section',
+    'sidebar.workspaces.directoryFlow',
+    'conversation.hero.workspace.directoryFlow',
+    'workspace.picker.directoryFlow',
   ]);
-  const header = injections[1].register();
-  assert.equal(header.meta.name, 'sidebar.workspaces.header.action');
-  assert.equal(header.meta.id, 'add-remote-workspace-ssh');
-  assert.equal(header.meta.order, 100);
-  // Owner props shape from host contract: { busy, addWorkspace }.
-  const element = header.render({ busy: false, addWorkspace: async () => true });
-  const tree = element.type(element.props);
-  const button = tree.children[0];
-  assert.equal(button.type, 'button');
-  assert.equal(button.props['aria-label'], 'Add remote workspace (SSH)');
-  assert.equal(button.props.disabled, false);
-  const busyElement = header.render({ busy: true, addWorkspace: async () => true });
-  const busyTree = busyElement.type(busyElement.props);
-  assert.equal(busyTree.children[0].props.disabled, true);
+  for (const injection of injections.slice(1)) {
+    const reg = injection.register();
+    assert.equal(reg.meta.name, injection.slot);
+    assert.equal(reg.meta.id, 'dsh-ssh');
+    assert.equal(reg.meta.priority, -100);
+  }
+  // Owner props: { open, busy, onPicked, onCancel, onError }; closed renders null.
+  const flow = injections[1].register();
+  const closed = flow.render({ open: false, busy: false, onPicked: () => {}, onCancel: () => {} });
+  assert.equal(closed.type(closed.props), null);
+  const open = flow.render({ open: true, busy: false, onPicked: () => {}, onCancel: () => {} });
+  const tree = open.type(open.props);
+  assert.equal(tree.props.role, 'dialog');
+  assert.equal(tree.props['aria-label'], 'Select Workspace Directory');
   assert.equal(mod.__test.defaultWorkspaceName('~/My Project/', 'vps'), 'my-project');
   assert.equal(mod.__test.defaultWorkspaceName('~/', 'vps-sg'), 'vps-sg');
+  // Settings section no longer contains the Remote workspaces block.
+  const clientCode = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+  assert.equal(clientCode.includes('Remote workspaces (no mount'), false);
+  assert.equal(clientCode.includes('Create remote workspace'), false);
+  assert.equal(clientCode.includes('Browse remote folders'), false);
+  assert.equal(clientCode.includes('No remote workspaces yet'), false);
 });
 
-test('client degrades gracefully when header slot is absent (older dsh)', () => {
+test('client degrades gracefully when directoryFlow slots are absent (older dsh)', () => {
   const mod = loadClient();
   const injections = [];
   assert.doesNotThrow(() => mod.apply({
     locale: { register: () => () => {}, bind: () => (key) => mod.__test.en[key] },
     slots: {
       inject: (slot, register) => {
-        if (slot === 'sidebar.workspaces.header.action') throw new Error('unknown slot');
+        if (slot.endsWith('directoryFlow')) throw new Error('unknown slot');
         injections.push({ slot, register });
       },
       register: (meta, render) => ({ meta, render }),
@@ -139,7 +152,7 @@ test('client degrades gracefully when header slot is absent (older dsh)', () => 
   }));
   assert.deepEqual(injections.map((i) => i.slot), ['settings.section']);
   // No slots service at all must not throw either (settings would fail
-  // on its own path, but header-action registration is guarded).
+  // on its own path, but directoryFlow registration is guarded).
   const mod2 = loadClient();
   assert.doesNotThrow(() => mod2.apply({
     locale: { register: () => () => {}, bind: () => (key) => mod2.__test.en[key] },

@@ -1,6 +1,6 @@
 # dsh-ssh
 
-A DeepSeek Harness (dsh) plugin: manage SSH hosts in **Settings > SSH**, and give the agent tools to run commands, transfer files, and **offload heavy or long-running jobs to a remote machine** (builds, downloads, training, long test runs) so the dsh host stays unloaded. Jobs run detached on the remote — they survive SSH disconnects and dsh restarts. Since 0.3.0 there are also **remote workspaces with no mount**: bind one host + remote directory as a workspace and the agent reads/edits/searches/builds directly on the remote via the `ssh_ws_*` tools (core inspired by flymysql/dsh-remote, MIT — architecture learned, no code copied). Since 0.3.1 a remote workspace can be added directly from a button next to **Add workspace** in the sidebar (when the host exposes the header-action slot). The SSHFS mount path from 0.2.0 remains as a secondary option.
+A DeepSeek Harness (dsh) plugin: manage SSH hosts in **Settings > SSH**, and give the agent tools to run commands, transfer files, and **offload heavy or long-running jobs to a remote machine** (builds, downloads, training, long test runs) so the dsh host stays unloaded. Jobs run detached on the remote — they survive SSH disconnects and dsh restarts. Since 0.3.0 there are also **remote workspaces with no mount**: bind one host + remote directory as a workspace and the agent reads/edits/searches/builds directly on the remote via the `ssh_ws_*` tools (core inspired by flymysql/dsh-remote, MIT — architecture learned, no code copied). Since 0.3.3 the **Select Workspace Directory** dialog gains a **Remote** tab (same directory-flow mechanism as flymysql/dsh-remote). The SSHFS mount path from 0.2.0 remains as a secondary option.
 
 ## Install
 
@@ -39,21 +39,13 @@ dsh only knows workspaces as local directories, so each remote workspace gets an
 
 ### Create your first remote workspace
 
-1. Settings > SSH > **Remote workspaces** section: set a name, pick a host, enter the remote directory (e.g. `~/project`) — or click **Browse remote folders** to pick a directory on the remote machine.
-2. Click **Create remote workspace** (the plugin verifies the directory exists on the remote before reporting success, and sets it active).
-3. Open that workspace in the dsh workspace list, or just hand the agent work: it uses `ssh_ws_list/read/edit/search/exec` and `ssh_ws_job_start` for heavy builds/tests.
+1. Click **Add workspace** in dsh → the **Select Workspace Directory** dialog opens with **Local** / **Remote** tabs.
+2. **Remote** tab: pick a configured host, browse folders on the remote machine (or type a path, e.g. `~/project`), set a name (leave empty to derive it from the folder name) → **Add remote workspace**. The plugin verifies the directory exists on the remote, creates the record, and dsh opens a session in it. The **Local** tab keeps the normal local-folder flow.
+3. If no host is enabled yet, the Remote tab points you to **Settings > SSH** to add one first (Settings is only for hosts + SSHFS now — there is no workspace form there).
 
 Manual command: `/ssh ws list|create <name> <host> <remotePath>|use <name>|remove <name>`.
 
-### Add directly from dsh's Add workspace button (0.3.1)
-
-Next to the **Add workspace** button at the top of the workspace list (sidebar) there is a 🖥 **Add remote workspace (SSH)** button:
-
-1. Click 🖥 → a dialog opens: pick a configured host, browse folders on the remote machine (or type a path), set a name (leave empty to derive it from the folder name).
-2. Click **Add workspace** → the plugin creates the remote workspace (same record as creating it in Settings, remote directory verified first) and asks dsh to open a new session in it.
-3. If no host is enabled yet, the dialog points you to **Settings > SSH** to add one first.
-
-Mechanism: dsh exposes a client slot, `sidebar.workspaces.header.action`, meant exactly for "one more way to add a workspace, such as a folder that is not picked on this machine" — the plugin registers its button there and uses the host's `addWorkspace(placeholderPath)` to open the workspace. The slot is **present in the dsh 0.3.0-rc.4 source** (verified) and **absent in 0.2.2-rc.5** (verified against a local install): on older dsh the 🖥 button simply does not appear, and you create the workspace in **Settings > SSH > Remote workspaces** as before — both paths create the same kind of record and can be mixed freely. `/ssh status` mentions this.
+Mechanism (0.3.3, matching flymysql/dsh-remote): ui-workspace declares three single-kind directory-flow slots (`sidebar.workspaces.directoryFlow`, `conversation.hero.workspace.directoryFlow`, `workspace.picker.directoryFlow`) normally occupied by the host's own directory picker at priority 0. This plugin registers its Local/Remote dialog there at **priority -100**, so it replaces that dialog on all three surfaces; picking a local folder or a remote workspace returns the path to the host via `onPicked()`. If the Remote tab is missing, check the browser console for `[dsh-ssh] directoryFlow registered` lines and your dsh version; `/ssh ws create` always works. Note: if dsh-remote is also installed, both plugins claim the same slots — only one dialog wins.
 
 ### Remote workspace or SSHFS mount?
 
@@ -154,7 +146,7 @@ Add via `cordis.patch.yml` when needed: `maxWorkspaceFileBytes` (1 MB), `workspa
 
 - Not yet verified on a real dsh + real SSH server + real sshfs/FUSE (tests stub ssh/scp/sshfs/fusermount, but the job lifecycle runs for real through `setsid/nohup` in a sandbox; workspace registration is tested against a mock registry). On first use: test the connection, try a short job, then mount a small directory.
 - Automatic workspace registration needs a dsh with `ctx.workspaceRegistry`; on older versions, add the mountpoint as a workspace manually as described in the mount section.
-- The Add-workspace picker button needs the `sidebar.workspaces.header.action` slot (present in dsh 0.3.0-rc.4, absent in 0.2.2-rc.5); Settings > SSH works everywhere.
+- The Remote tab needs the ui-workspace directory-flow slots; on a host without them the stock dialog stays and `/ssh ws create` is the path. The Local tab is a plain in-app browser (no native OS folder chooser).
 - Password auth needs OpenSSH ≥ 8.4 (`SSH_ASKPASS_REQUIRE`); key/agent auth is unaffected.
 - Remote jobs assume POSIX sh + `base64`, `setsid`, `nohup` (Linux/macOS). Windows remotes do not support jobs yet.
 - No per-host command allowlist yet; control access with a least-privilege SSH user and by disabling hosts when not in use.

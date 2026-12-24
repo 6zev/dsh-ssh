@@ -49,7 +49,7 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
   assert.ok(commands.has('ssh'));
   assert.deepEqual(routes.map((r) => r.path).sort(), [
     '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/test',
-    '/dsh-ssh/picker', '/dsh-ssh/picker/browse', '/dsh-ssh/picker/create',
+    '/dsh-ssh/local/browse', '/dsh-ssh/picker', '/dsh-ssh/picker/browse', '/dsh-ssh/picker/create',
     '/dsh-ssh/remote-browse', '/dsh-ssh/remote-workspaces', '/dsh-ssh/status',
     '/dsh-ssh/workspace',
   ]);
@@ -166,8 +166,8 @@ test('client.js registers settings section with mock ctx', async (t) => {
   const section = injections.find((i) => i.slot === 'settings.section');
   assert.ok(section, 'settings section registered');
   assert.ok(
-    injections.some((i) => i.slot === 'sidebar.workspaces.header.action'),
-    'header action registered',
+    injections.some((i) => i.slot === 'sidebar.workspaces.directoryFlow'),
+    'directoryFlow registered',
   );
   const registered = section.register();
   assert.equal(registered.meta.id, 'ssh');
