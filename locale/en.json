@@ -1,1 +1,1 @@
-{"meta":{"description":"Add SSH hosts in Settings; the agent runs commands, transfers files, offloads heavy long-running jobs, and SSHFS-mounts a remote directory as a dsh workspace.","title":"SSH — remote machines for the agent"}}
+{"meta": {"description": "Add SSH hosts in Settings; the agent runs commands, transfers files, offloads heavy long-running jobs, works in host-bound remote workspaces (no mount), or SSHFS-mounts a remote directory as a dsh workspace.", "title": "SSH — remote machines for the agent"}}

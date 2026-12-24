@@ -41,12 +41,15 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
 
   for (const name of ['ssh_hosts', 'ssh_exec', 'ssh_job_start', 'ssh_job_status',
     'ssh_job_logs', 'ssh_job_list', 'ssh_job_kill', 'ssh_upload', 'ssh_download',
-    'ssh_workspace_mount', 'ssh_workspace_unmount', 'ssh_workspace_status']) {
+    'ssh_workspace_mount', 'ssh_workspace_unmount', 'ssh_workspace_status',
+    'ssh_workspaces', 'ssh_ws_read', 'ssh_ws_write', 'ssh_ws_edit', 'ssh_ws_list',
+    'ssh_ws_search', 'ssh_ws_exec', 'ssh_ws_job_start']) {
     assert.ok(tools.has(name), `tool ${name}`);
   }
   assert.ok(commands.has('ssh'));
   assert.deepEqual(routes.map((r) => r.path).sort(), [
-    '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/test', '/dsh-ssh/status',
+    '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/test',
+    '/dsh-ssh/remote-browse', '/dsh-ssh/remote-workspaces', '/dsh-ssh/status',
     '/dsh-ssh/workspace',
   ]);
   assert.equal(sections[0]?.name, 'dsh-ssh:guide');
@@ -58,6 +61,24 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
 
   const exec = await tools.get('ssh_exec').execute({ host: 'vps', command: 'echo via-tool' });
   assert.match(exec.stdout, /via-tool/);
+
+  // remote workspace through tools + /ssh ws, bound by session cwd
+  const fs2 = await import('node:fs');
+  const path2 = await import('node:path');
+  fs2.mkdirSync(path2.join(env.FAKE_REMOTE_HOME, 'proj'), { recursive: true });
+  fs2.writeFileSync(path2.join(env.FAKE_REMOTE_HOME, 'proj', 'a.txt'), 'remote hello\n');
+  const created = await commands.get('ssh').handler({ rawInput: 'ws create demo vps ~/proj' });
+  assert.equal(created.kind, 'success', created.text);
+  const listed = await tools.get('ssh_workspaces').execute({});
+  assert.equal(listed.defaultWorkspace.name, 'demo');
+  const read = await tools.get('ssh_ws_read').execute({ path: 'a.txt' });
+  assert.match(read.content, /remote hello/);
+  const boundSection = sections.find((s) => s.name === 'dsh-ssh:remote-workspace');
+  assert.ok(boundSection, 'dynamic binding section registered');
+  const placeholder = listed.workspaces[0].localDir;
+  const note = boundSection.text({ agent: { session: { header: { cwd: placeholder } } } });
+  assert.match(note, /Remote workspace \(dsh-ssh\): demo = vps:~\/proj/);
+  assert.equal(boundSection.text({ agent: { session: { header: { cwd: '/tmp/elsewhere' } } } }), '');
 
   // disabled host refuses every tool path
   rt.store.upsertHost({ name: 'vps', host: 'example.com', username: 'hung', auth: 'agent', enabled: false });

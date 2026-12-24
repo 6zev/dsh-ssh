@@ -5,6 +5,7 @@ import { normalizeConfig } from '../lib/config.js';
 import { Store } from '../lib/store.js';
 import { SshRunner } from '../lib/ssh.js';
 import { MountManager } from '../lib/mount.js';
+import { RemoteWorkspaceManager } from '../lib/workspace.js';
 
 // Fake OpenSSH: `ssh [opts] user@host <remote command>` runs the command
 // with sh -c and HOME pointed at a sandbox "remote" dir, so job
@@ -115,9 +116,10 @@ export function makeSandbox(t) {
   const store = new Store(config, env);
   const runner = new SshRunner(store, config, env);
   const mount = new MountManager({ store, runner, config, env, logger: { info() {}, warn() {} } });
+  const remoteWs = new RemoteWorkspaceManager({ store, runner, config, env, logger: { info() {}, warn() {} } });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return {
-    root, remoteHome, env, config, store, runner, mount, logFile, sshStub, scpStub,
+    root, remoteHome, env, config, store, runner, mount, remoteWs, logFile, sshStub, scpStub,
     sshfsStub, fusermountStub, mountLogFile, procMountsFile, busyFile,
   };
 }
