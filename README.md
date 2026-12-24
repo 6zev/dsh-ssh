@@ -1,170 +1,174 @@
 # dsh-ssh
 
-Plugin DeepSeek Harness (dsh): quản lý host SSH trong **Settings > SSH**, agent có tool để chạy lệnh, tải file và **đẩy job nặng/dài hơi sang máy remote** (build, download, train, test dài) để giảm tải host dsh. Job chạy detached trên remote — sống qua mất kết nối SSH và restart dsh. Từ 0.3.0 có **remote workspace không cần mount**: gắn một host + thư mục remote thành workspace, agent đọc/sửa/search/build thẳng trên remote qua tool `ssh_ws_*` (lõi lấy cảm hứng từ flymysql/dsh-remote, MIT — chỉ học kiến trúc, không copy code). Từ 0.3.1 thêm được workspace remote thẳng từ nút cạnh **Add workspace** ở sidebar (dsh có slot header action). Đường SSHFS mount của 0.2.0 vẫn giữ làm lựa chọn phụ.
+A DeepSeek Harness (dsh) plugin: manage SSH hosts in **Settings > SSH**, and give the agent tools to run commands, transfer files, and **offload heavy or long-running jobs to a remote machine** (builds, downloads, training, long test runs) so the dsh host stays unloaded. Jobs run detached on the remote — they survive SSH disconnects and dsh restarts. Since 0.3.0 there are also **remote workspaces with no mount**: bind one host + remote directory as a workspace and the agent reads/edits/searches/builds directly on the remote via the `ssh_ws_*` tools (core inspired by flymysql/dsh-remote, MIT — architecture learned, no code copied). Since 0.3.1 a remote workspace can be added directly from a button next to **Add workspace** in the sidebar (when the host exposes the header-action slot). The SSHFS mount path from 0.2.0 remains as a secondary option.
 
-## Cài đặt
+## Install
 
 ```sh
+dsh plugin --profile web add github:6zev/dsh-ssh
+# or from a local checkout:
 dsh plugin --profile web add ~/workspace/dsh-ssh
-# restart dsh web, mở Settings > SSH
+# restart dsh web, then open Settings > SSH
 ```
 
-Yêu cầu: host dsh có OpenSSH client (`ssh`/`scp` trong PATH — Linux/macOS thường có sẵn; Windows cần OpenSSH Client feature).
+Requirements: an OpenSSH client on the dsh host (`ssh`/`scp` in PATH — usually preinstalled on Linux/macOS; Windows needs the OpenSSH Client feature).
 
-## Thêm host đầu tiên
+## Add your first host
 
-1. Settings > SSH > **Thêm host**: đặt tên (vd `vps-sg`), host/IP, port, username.
-2. Chọn cách xác thực, ưu tiên theo thứ tự:
-   - **SSH agent / key mặc định** — dùng key sẵn có của user chạy dsh (`~/.ssh`), không lưu secret nào.
-   - **Đường dẫn private key** — file key trên host dsh, vd `~/.ssh/id_ed25519`.
-   - **Dán private key** — key được ghi vào `$DSH_HOME/ssh/keys/<name>.key` (0600).
-   - **Mật khẩu** — lưu trong `$DSH_HOME/ssh/hosts.json` (0600), truyền cho ssh qua `SSH_ASKPASS` (không qua argv). Chỉ dùng khi không có key.
-3. Điền tag/ghi chú để agent chọn đúng máy (vd `gpu, build` / "8 core, có docker"), thư mục làm việc mặc định nếu muốn.
-4. Bấm **Test kết nối** — OK là agent dùng được ngay. Tắt host bằng nút bật/tắt; host tắt thì mọi tool đều từ chối.
+1. Settings > SSH > **Add host**: set a name (e.g. `vps-sg`), host/IP, port, username.
+2. Pick an auth method, in order of preference:
+   - **SSH agent / default keys** — uses the existing keys of the user running dsh (`~/.ssh`); no secret is stored.
+   - **Private key file path** — a key file on the dsh host, e.g. `~/.ssh/id_ed25519`.
+   - **Paste private key** — the key is written to `$DSH_HOME/ssh/keys/<name>.key` (0600).
+   - **Password** — stored in `$DSH_HOME/ssh/hosts.json` (0600) and passed to ssh via `SSH_ASKPASS` (never via argv). Use only when no key is available.
+3. Add tags/notes so the agent picks the right machine (e.g. `gpu, build` / "8 cores, docker available"), and a default working directory if you want one.
+4. Click **Test connection** — once it passes, the agent can use the host immediately. Toggle a host off to make every tool refuse it.
 
-Chưa có key? Tạo và cài lên remote:
+No key yet? Create one and install it on the remote:
 
 ```sh
 ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
 ssh-copy-id -p <port> <user>@<host>
 ```
 
-## Mount thư mục remote thành workspace (0.2.0)
+## Remote workspaces — no mount, the agent works on the remote (0.3.0)
 
-Workspace của dsh là bản ghi bền vững trên **thư mục local** (session gom theo cwd) — không có backend filesystem remote. Nên plugin mount thư mục remote bằng **SSHFS** lên một mountpoint local, rồi đăng ký mountpoint đó thành workspace tên `SSH: <host>` nếu bản dsh đang chạy có `ctx.workspaceRegistry` (dsh mới). dsh cũ không có registry thì mount vẫn chạy, trạng thái sẽ đưa đường dẫn mountpoint để anh thêm thành workspace/project thủ công trong UI dsh, hoặc dùng thẳng đường dẫn đó.
+Each remote workspace is bound to **one host + one remote directory**. Files live only on the remote: nothing is mounted, nothing is copied locally, and no sshfs is needed. The agent works through the `ssh_ws_*` tools with workspace-relative paths; every path is confined to that root (`..`, absolute paths, and symlinks pointing outside are rejected — including a remote-side check after symlink resolution).
 
-### Cài sshfs trên host dsh
+dsh only knows workspaces as local directories, so each remote workspace gets an empty placeholder directory at `$DSH_HOME/ssh/workspaces/<id>/` with a meta file (host + remotePath), registered as a dsh workspace when the running dsh has `ctx.workspaceRegistry`. Opening a session inside that workspace binds the tools to it automatically via the session cwd; without opening it, the tools default to the **active** workspace, or take an explicit `workspace: "<name>"` per call.
 
-| Nền tảng | Cài |
+### Create your first remote workspace
+
+1. Settings > SSH > **Remote workspaces** section: set a name, pick a host, enter the remote directory (e.g. `~/project`) — or click **Browse remote folders** to pick a directory on the remote machine.
+2. Click **Create remote workspace** (the plugin verifies the directory exists on the remote before reporting success, and sets it active).
+3. Open that workspace in the dsh workspace list, or just hand the agent work: it uses `ssh_ws_list/read/edit/search/exec` and `ssh_ws_job_start` for heavy builds/tests.
+
+Manual command: `/ssh ws list|create <name> <host> <remotePath>|use <name>|remove <name>`.
+
+### Add directly from dsh's Add workspace button (0.3.1)
+
+Next to the **Add workspace** button at the top of the workspace list (sidebar) there is a 🖥 **Add remote workspace (SSH)** button:
+
+1. Click 🖥 → a dialog opens: pick a configured host, browse folders on the remote machine (or type a path), set a name (leave empty to derive it from the folder name).
+2. Click **Add workspace** → the plugin creates the remote workspace (same record as creating it in Settings, remote directory verified first) and asks dsh to open a new session in it.
+3. If no host is enabled yet, the dialog points you to **Settings > SSH** to add one first.
+
+Mechanism: dsh exposes a client slot, `sidebar.workspaces.header.action`, meant exactly for "one more way to add a workspace, such as a folder that is not picked on this machine" — the plugin registers its button there and uses the host's `addWorkspace(placeholderPath)` to open the workspace. The slot is **present in the dsh 0.3.0-rc.4 source** (verified) and **absent in 0.2.2-rc.5** (verified against a local install): on older dsh the 🖥 button simply does not appear, and you create the workspace in **Settings > SSH > Remote workspaces** as before — both paths create the same kind of record and can be mixed freely. `/ssh status` mentions this.
+
+### Remote workspace or SSHFS mount?
+
+| | Remote workspace (0.3.0) | SSHFS mount (0.2.0) |
+|---|---|---|
+| Extra install | None (OpenSSH client only) | sshfs/FUSE on the dsh host |
+| Where files live | Only on the remote | Look like local files through FUSE |
+| How the agent edits | `ssh_ws_*` tools | Normal file tools at the mountpoint |
+| Builds/tests | `ssh_ws_job_start` directly on the remote | `ssh_job_start` with remote cwd (avoid FUSE) |
+| Best when | Remote work is the main flow, many hosts/projects | Local tools/IDE need to see the files |
+
+Compared to dsh-remote: this plugin implements the core only (binding + agent tools) — **no** IDE/editor/file tree/terminal/Git UI. If you need that interface, install dsh-remote; the two plugins can run side by side.
+
+Limits: read/write/edit per file up to `maxWorkspaceFileBytes` (default 1 MB; use `ssh_upload`/`ssh_download` for larger files), binary files are refused for reading, search/list results are capped and skip ignore directories (`.git`, `node_modules`, ...). The remote is assumed to be POSIX sh (Linux/macOS).
+
+## SSHFS-mount a remote directory as a workspace (0.2.0)
+
+A dsh workspace is a persistent record over a **local directory** (sessions group by cwd) — there is no remote filesystem backend. So the plugin SSHFS-mounts the remote directory onto a local mountpoint, then registers that mountpoint as a workspace named `SSH: <host>` when the running dsh has `ctx.workspaceRegistry` (newer dsh). On older dsh without the registry the mount still works; the status line gives you the mountpoint path to add as a workspace/project manually in the dsh UI, or to use directly.
+
+### Install sshfs on the dsh host
+
+| Platform | Install |
 |---|---|
 | Debian/Ubuntu | `sudo apt install sshfs` |
 | Arch | `sudo pacman -S sshfs` |
 | Fedora | `sudo dnf install fuse-sshfs` |
-| macOS | Cài macFUSE (macfuse.github.io) + `brew install gromgit/fuse/sshfs-mac`, cho phép system extension, restart dsh |
-| Windows | WinFsp + SSHFS-Win — mount kiểu drive letter/UNC nên đăng ký workspace chỉ best-effort; nên chạy dsh trên Linux/macOS cho tính năng mount |
+| macOS | Install macFUSE (macfuse.github.io) + `brew install gromgit/fuse/sshfs-mac`, allow the system extension, restart dsh |
+| Windows | WinFsp + SSHFS-Win — drive-letter/UNC mounts make workspace registration best-effort only; prefer running dsh on Linux/macOS for the mount feature |
 
-Thiếu sshfs thì Mount báo lỗi rõ kèm hướng dẫn cài theo nền tảng, không crash plugin.
+If sshfs is missing, Mount reports a clear error with per-platform install guidance instead of crashing the plugin.
 
-### Mount workspace đầu tiên
+### Mount your first workspace
 
-1. Settings > SSH > sửa host: điền **Thư mục workspace trên remote** (vd `~/project` hoặc `/srv/app`; phải tuyệt đối hoặc `~/...`).
-2. Tuỳ chọn: **Mountpoint local** (mặc định `$DSH_HOME/ssh/mounts/<name>`, tạo 0700), **Tự mount khi dsh khởi động**, **Mount chỉ-đọc**.
-3. Bấm **Mount workspace**. Card host hiện trạng thái: đã mount/chưa mount/stale + mountpoint + đã đăng ký workspace hay chưa. **Unmount**/**Remount** ngay trên card.
-4. Mở workspace `SSH: <name>` (nếu đã đăng ký) hoặc trỏ session vào mountpoint — agent sửa file bằng tool file thường tại mountpoint.
+1. Settings > SSH > edit the host: fill in **Remote workspace directory** (e.g. `~/project` or `/srv/app`; must be absolute or `~/...`).
+2. Optional: **Local mountpoint** (default `$DSH_HOME/ssh/mounts/<name>`, created 0700), **Auto-mount workspace on dsh startup**, **Mount read-only**.
+3. Click **Mount workspace**. The host card shows the state: mounted / not mounted / stale + mountpoint + whether it is registered as a workspace. **Unmount**/**Remount** are right on the card.
+4. Open the `SSH: <name>` workspace (if registered) or point a session at the mountpoint — the agent edits files with the normal file tools at the mountpoint.
 
-Lệnh tay: `/ssh workspace <name> [mount|unmount|remount|status]`. Tool cho agent: `ssh_workspace_mount`, `ssh_workspace_unmount`, `ssh_workspace_status`.
+Manual command: `/ssh workspace <name> [mount|unmount|remount|status]`. Agent tools: `ssh_workspace_mount`, `ssh_workspace_unmount`, `ssh_workspace_status`.
 
-### Sửa qua mount, build qua job
+### Edit through the mount, build through jobs
 
-- **Sửa/đọc file**: qua mountpoint bằng tool file thường — tiện, thấy ngay trên remote.
-- **Build/test/lệnh nặng**: dùng `ssh_job_start` với `cwd` = đường dẫn **remote**, KHÔNG chạy qua FUSE. Quét đệ quy lớn (grep/find toàn repo, `node_modules`) qua mount rất chậm do độ trễ FUSE — chạy các lệnh đó trên remote bằng `ssh_exec`/`ssh_job_start`.
-- Mount dùng `reconnect`, keepalive 15s×3, cache ngắn (5s) nên sửa file phía remote thấy lại nhanh; symlink remote không follow sang máy local.
+- **Edit/read files**: through the mountpoint with the normal file tools — convenient, visible on the remote immediately.
+- **Builds/tests/heavy commands**: use `ssh_job_start` with `cwd` set to the **remote** path, NOT through FUSE. Large recursive scans (grep/find over a whole repo, `node_modules`) through the mount are very slow due to FUSE latency — run those on the remote with `ssh_exec`/`ssh_job_start`.
+- The mount uses `reconnect`, 15s×3 keepalive, and a short cache (5s) so remote-side edits show up quickly; remote symlinks are not followed onto the local machine.
 
 ### Unmount, stale, busy
 
-- Unmount mặc định **giữ đăng ký workspace** để session cũ vẫn gom dưới workspace đó khi chưa mount lại. Muốn gỡ đăng ký: tool `ssh_workspace_unmount` với `unregister=true`, hoặc config `unregisterWorkspaceOnUnmount: true`. Gỡ đăng ký không xoá thư mục/file/session.
-- Mount **stale** (mạng rớt/máy remote reboot: còn trong bảng mount nhưng không trả lời) hiện trạng thái STALE — bấm **Remount** (unmount rồi mount lại; stale cứng sẽ lazy-detach). Đừng cố đọc file qua mount stale, sẽ treo.
-- Unmount báo **busy**: còn file/session đang dùng mountpoint — đóng chúng rồi unmount lại. Plugin không bao giờ kill process của anh; lazy unmount (`force=true` qua tool) chỉ khi anh chủ động yêu cầu.
-- An toàn mountpoint: từ chối thư mục hệ thống (`/`, `/etc`, `/usr`...), home root, `$DSH_HOME`, symlink, và thư mục không rỗng không phải plugin tạo — không mount đè lên file của anh. Host đang tắt thì không mount/auto-mount.
-- Auto-mount lúc khởi động chạy nền cho host bật `autoMount` + đang enabled; lỗi chỉ ghi log, không chặn dsh khởi động.
+- Unmount **keeps the workspace registration** by default, so old sessions stay grouped under that workspace while it is not mounted. To remove the registration: the `ssh_workspace_unmount` tool with `unregister=true`, or config `unregisterWorkspaceOnUnmount: true`. Unregistering deletes no directories, files, or sessions.
+- A **stale** mount (network drop / remote reboot: still in the mount table but not answering) shows STALE — click **Remount** (unmount, then mount again; a hard-stale mount is lazy-detached). Do not try to read files through a stale mount; it will hang.
+- Unmount reports **busy** when files/sessions still use the mountpoint — close them and unmount again. The plugin never kills your processes; lazy unmount (`force=true` via the tool) happens only when you explicitly ask.
+- Mountpoint safety: system directories (`/`, `/etc`, `/usr`, ...), the home root, `$DSH_HOME`, symlinks, and non-empty directories not created by the plugin are refused — it will not mount over your files. A disabled host is never mounted or auto-mounted.
+- Auto-mount on startup runs in the background for enabled hosts with `autoMount` on; failures are only logged and never block dsh startup.
 
+## How the agent uses it
 
-## Remote workspace — không mount, agent làm thẳng trên remote (0.3.0)
-
-Mỗi remote workspace gắn cứng **một host + một thư mục remote**. File chỉ nằm trên remote: không mount, không copy về local, không cần sshfs. Agent thao tác qua tool `ssh_ws_*` với đường dẫn tương đối trong workspace; mọi đường dẫn bị giam trong thư mục gốc đó (chặn `..`, đường tuyệt đối, và symlink trỏ ra ngoài — kiểm tra cả phía remote sau khi resolve symlink).
-
-dsh chỉ biết workspace là thư mục local, nên mỗi remote workspace có một thư mục placeholder rỗng ở `$DSH_HOME/ssh/workspaces/<id>/` kèm file meta (host + remotePath), được đăng ký thành workspace dsh nếu bản dsh có `ctx.workspaceRegistry`. Mở session trong workspace đó thì tool tự nhận binding theo cwd của session; không mở cũng dùng được — tool mặc định lấy workspace **active**, hoặc chỉ định `workspace: "<tên>"` trong từng lần gọi.
-
-### Tạo workspace remote đầu tiên
-
-1. Settings > SSH > mục **Workspace remote**: đặt tên, chọn host, điền thư mục remote (vd `~/project`) — hoặc bấm **Duyệt thư mục remote** để chọn thư mục trên máy remote.
-2. Bấm **Tạo workspace remote** (plugin kiểm tra thư mục tồn tại trên remote trước khi báo thành công, và đặt nó làm active).
-3. Mở workspace đó trong danh sách workspace của dsh, hoặc cứ giao việc: agent dùng `ssh_ws_list/read/edit/search/exec` và `ssh_ws_job_start` cho build/test nặng.
-
-Lệnh tay: `/ssh ws list|create <name> <host> <remotePath>|use <name>|remove <name>`.
-
-### Thêm thẳng từ nút Add workspace của dsh (0.3.1)
-
-Cạnh nút **Add workspace** ở đầu danh sách workspace (sidebar) có thêm nút 🖥 **Thêm workspace remote (SSH)**:
-
-1. Bấm nút 🖥 → hộp thoại mở: chọn host đã cấu hình, duyệt thư mục trên máy remote (hoặc gõ đường dẫn), đặt tên (bỏ trống thì tự lấy theo tên thư mục).
-2. Bấm **Thêm workspace** → plugin tạo remote workspace (cùng record như tạo trong Settings, kiểm tra thư mục remote tồn tại trước) rồi nhờ dsh mở session mới trong workspace đó.
-3. Chưa có host nào đang bật thì hộp thoại chỉ đường vào **Settings > SSH** để thêm host trước.
-
-Cơ chế: dsh có slot client `sidebar.workspaces.header.action` dành đúng cho "thêm workspace bằng cách khác, vd thư mục không nằm trên máy này" — plugin đăng ký nút vào đó và dùng `addWorkspace(placeholderPath)` của host để mở. Slot này **có trong source dsh 0.3.0-rc.4** (đã kiểm chứng) và **không có trong bản 0.2.2-rc.5** (đã kiểm chứng bản cài local): trên dsh cũ nút 🖥 không hiện, cứ tạo workspace trong **Settings > SSH > Workspace remote** như cũ — hai đường tạo cùng một loại record, dùng lẫn nhau được. `/ssh status` có dòng nhắc việc này.
-
-### Remote workspace hay SSHFS mount?
-
-| | Remote workspace (0.3.0) | SSHFS mount (0.2.0) |
-|---|---|---|
-| Cần cài thêm | Không (chỉ OpenSSH client) | sshfs/FUSE trên host dsh |
-| File ở đâu | Chỉ trên remote | Thấy như file local qua FUSE |
-| Agent sửa file | Tool `ssh_ws_*` | Tool file thường tại mountpoint |
-| Build/test | `ssh_ws_job_start` thẳng trên remote | `ssh_job_start` cwd remote (tránh FUSE) |
-| Hợp khi | Làm việc remote là chính, nhiều host/project | Muốn tool local/IDE local nhìn thấy file |
-
-So với dsh-remote: plugin này chỉ làm lõi (binding + tool agent), **không** có IDE/editor/cây file/terminal/Git UI. Cần giao diện đó thì cài dsh-remote; hai plugin dùng song song được.
-
-Giới hạn: đọc/ghi/sửa mỗi file tối đa `maxWorkspaceFileBytes` (mặc định 1MB; file lớn dùng `ssh_upload`/`ssh_download`), file binary bị từ chối đọc, search/list có trần kết quả và bỏ qua thư mục ignore (`.git`, `node_modules`, ...). Remote giả định POSIX sh (Linux/macOS).
-
-## Agent dùng thế nào
-
-| Tool | Việc |
+| Tool | Purpose |
 |---|---|
-| `ssh_hosts` | Liệt kê host (không bao giờ kèm credential) |
-| `ssh_exec` | Lệnh ngắn, chờ kết quả; có timeout + cắt output |
-| `ssh_job_start` | **Đẩy việc nặng/dài**: chạy detached, trả job id ngay |
-| `ssh_job_status` / `ssh_job_logs` | Poll trạng thái / xem log (tail) |
-| `ssh_job_list` / `ssh_job_kill` | Danh sách job / kill cả process group |
-| `ssh_upload` / `ssh_download` | scp file/thư mục, có giới hạn dung lượng |
-| `ssh_workspace_mount` / `ssh_workspace_unmount` / `ssh_workspace_status` | Mount/unmount/xem trạng thái workspace SSHFS + đăng ký workspace |
-| `ssh_workspaces` | Liệt kê remote workspace + workspace mặc định |
-| `ssh_ws_read` / `ssh_ws_write` / `ssh_ws_edit` | Đọc/ghi/sửa file trong remote workspace (đường dẫn tương đối, bị giam trong root) |
-| `ssh_ws_list` / `ssh_ws_search` | Liệt kê cây file / search tên+nội dung trên remote (ignore-aware) |
-| `ssh_ws_exec` / `ssh_ws_job_start` | Lệnh ngắn / job nặng detached với cwd trong remote workspace |
+| `ssh_hosts` | List hosts (never includes credentials) |
+| `ssh_exec` | Short command, wait for the result; timeout + output cap |
+| `ssh_job_start` | **Offload heavy/long work**: runs detached, returns a job id immediately |
+| `ssh_job_status` / `ssh_job_logs` | Poll state / read the log (tail) |
+| `ssh_job_list` / `ssh_job_kill` | List jobs / kill the whole process group |
+| `ssh_upload` / `ssh_download` | scp files/directories, size-capped |
+| `ssh_workspace_mount` / `ssh_workspace_unmount` / `ssh_workspace_status` | Mount/unmount/status for the SSHFS workspace + registration |
+| `ssh_workspaces` | List remote workspaces + the default one |
+| `ssh_ws_read` / `ssh_ws_write` / `ssh_ws_edit` | Read/write/patch files in a remote workspace (relative paths, confined to the root) |
+| `ssh_ws_list` / `ssh_ws_search` | List the file tree / search names+content on the remote (ignore-aware) |
+| `ssh_ws_exec` / `ssh_ws_job_start` | Short command / heavy detached job with cwd inside the remote workspace |
 
-Ví dụ luồng offload: agent `ssh_upload` source → `ssh_job_start` chạy build → làm việc khác → `ssh_job_logs` xem tiến độ → `ssh_download` artifact. Job trên remote nằm ở `~/<remoteJobDir>/<jobId>/` (`cmd.sh`, `log`, `pid`, `exit`); trạng thái phía dsh lưu ở `$DSH_HOME/ssh/jobs.json` nên restart dsh vẫn poll/kill được.
+Example offload flow: the agent `ssh_upload`s sources → `ssh_job_start` runs the build → does other work → `ssh_job_logs` checks progress → `ssh_download`s the artifact. On the remote, a job lives in `~/<remoteJobDir>/<jobId>/` (`cmd.sh`, `log`, `pid`, `exit`); dsh-side state is kept in `$DSH_HOME/ssh/jobs.json`, so polling/killing still works after a dsh restart.
 
-Lệnh cho người dùng: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmount|remount|status]|ws [list|create <name> <host> <remotePath>|use <name>|remove <name>]`.
+User command: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmount|remount|status]|ws [list|create <name> <host> <remotePath>|use <name>|remove <name>]`.
 
-## Bảo mật & lưu trữ
+## Security & storage
 
-- Data ở `$DSH_HOME/ssh/` (thư mục 0700): `hosts.json` + `jobs.json` 0600, `keys/` 0700, `known_hosts` riêng của plugin, socket ControlMaster trong `cm/`.
-- Secret **không** bao giờ trả về model/UI/log: UI chỉ thấy cờ "đã lưu secret", sửa host để trống ô secret = giữ nguyên.
-- Mọi lệnh chạy bằng `ssh`/`scp` qua argument array (không ghép chuỗi shell ở máy local); host/username validate chặt chống chèn option. Lệnh remote là shell command theo đúng bản chất tool — agent chạy được gì trên remote là quyền của user SSH đó, hãy dùng user ít quyền cho host quan trọng.
-- Host key: mặc định `StrictHostKeyChecking=accept-new` (lần đầu tự pin vào `known_hosts` của plugin, đổi key sau đó sẽ bị chặn). Đặt `strictHostKeyChecking: "yes"` trong config nếu muốn chặt hơn (phải pin tay trước).
-- Kill job có kiểm tra marker `/proc/<pid>/cmdline` chứa đúng `run.sh` của job — không kill nhầm pid tái sử dụng.
-- Route Settings không nằm sau token gate của dsh nên có same-origin guard; response luôn redacted.
+- Data lives in `$DSH_HOME/ssh/` (directory 0700): `hosts.json` + `jobs.json` at 0600, `keys/` at 0700, a plugin-private `known_hosts`, ControlMaster sockets in `cm/`.
+- Secrets are **never** returned to the model/UI/logs: the UI only sees a "secret stored" flag, and leaving the secret field empty when editing a host keeps the existing secret.
+- Every command runs `ssh`/`scp` via argument arrays (no local shell string building); host/username are strictly validated against option injection. A remote command is a shell command by the tool's very nature — what the agent can run on the remote is exactly what that SSH user can run, so use a least-privilege user for important hosts.
+- Host keys: `StrictHostKeyChecking=accept-new` by default (first connection pins the key into the plugin's `known_hosts`; a later key change is blocked). Set `strictHostKeyChecking: "yes"` in config for stricter behavior (pin manually first).
+- Killing a job verifies the `/proc/<pid>/cmdline` marker contains that job's own `run.sh` — a recycled pid is never killed by mistake.
+- The Settings routes are not behind dsh's token gate, so they carry a same-origin guard; responses are always redacted.
 
 ## Config (namespace `dsh-ssh`)
 
-| Key | Mặc định | Ý nghĩa |
+| Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Tắt toàn bộ tool SSH |
-| `connectTimeoutSeconds` | 10 | Timeout kết nối |
-| `defaultTimeoutSeconds` | 120 | Timeout mặc định cho `ssh_exec` |
-| `maxTimeoutSeconds` | 3600 | Trần timeout |
-| `maxOutputBytes` | 65536 | Trần output mỗi stream (cắt giữa, có marker) |
-| `connectionReuse` | `true` | ControlMaster dùng lại kết nối |
+| `enabled` | `true` | Disable all SSH tools |
+| `connectTimeoutSeconds` | 10 | Connection timeout |
+| `defaultTimeoutSeconds` | 120 | Default timeout for `ssh_exec` |
+| `maxTimeoutSeconds` | 3600 | Timeout ceiling |
+| `maxOutputBytes` | 65536 | Output cap per stream (middle-truncated, marked) |
+| `connectionReuse` | `true` | Reuse connections via ControlMaster |
 
-Thêm qua `cordis.patch.yml` khi cần: `maxWorkspaceFileBytes` (1MB), `workspaceIgnoreDirs`, `maxTransferBytes` (512MB), `strictHostKeyChecking`, `remoteJobDir` (`.dsh-ssh/jobs`), `sshBinary`/`scpBinary`/`sshfsBinary`/`fusermountBinary`, `unregisterWorkspaceOnUnmount` (mặc định `false` = giữ đăng ký workspace khi unmount).
+Add via `cordis.patch.yml` when needed: `maxWorkspaceFileBytes` (1 MB), `workspaceIgnoreDirs`, `maxTransferBytes` (512 MB), `strictHostKeyChecking`, `remoteJobDir` (`.dsh-ssh/jobs`), `sshBinary`/`scpBinary`/`sshfsBinary`/`fusermountBinary`, `unregisterWorkspaceOnUnmount` (default `false` = keep the workspace registration on unmount).
 
-## Giới hạn đã biết
+## Known limitations
 
-- Chưa verify trên dsh thật + SSH server thật + sshfs/FUSE thật (test dùng stub ssh/scp/sshfs/fusermount nhưng job lifecycle chạy thật qua `setsid/nohup` trong sandbox; đăng ký workspace test bằng mock registry). Lần đầu dùng hãy Test kết nối, thử một job ngắn, rồi mount thử một thư mục nhỏ.
-- Đăng ký workspace tự động cần bản dsh có `ctx.workspaceRegistry`; bản cũ hơn thì thêm mountpoint thành workspace thủ công như hướng dẫn ở mục mount.
-- Password auth cần OpenSSH ≥ 8.4 (`SSH_ASKPASS_REQUIRE`); key/agent không bị ảnh hưởng.
-- Job remote giả định POSIX sh + `base64`, `setsid`, `nohup` (Linux/macOS). Windows remote chưa hỗ trợ job.
-- Chưa có allowlist lệnh theo host; kiểm soát bằng user SSH ít quyền + tắt host khi không dùng.
+- Not yet verified on a real dsh + real SSH server + real sshfs/FUSE (tests stub ssh/scp/sshfs/fusermount, but the job lifecycle runs for real through `setsid/nohup` in a sandbox; workspace registration is tested against a mock registry). On first use: test the connection, try a short job, then mount a small directory.
+- Automatic workspace registration needs a dsh with `ctx.workspaceRegistry`; on older versions, add the mountpoint as a workspace manually as described in the mount section.
+- The Add-workspace picker button needs the `sidebar.workspaces.header.action` slot (present in dsh 0.3.0-rc.4, absent in 0.2.2-rc.5); Settings > SSH works everywhere.
+- Password auth needs OpenSSH ≥ 8.4 (`SSH_ASKPASS_REQUIRE`); key/agent auth is unaffected.
+- Remote jobs assume POSIX sh + `base64`, `setsid`, `nohup` (Linux/macOS). Windows remotes do not support jobs yet.
+- No per-host command allowlist yet; control access with a least-privilege SSH user and by disabling hosts when not in use.
 
-## Test
+## Tests
 
 ```sh
-npm test   # node --test, stub ssh/scp/sshfs/fusermount, không cần mạng
+npm test   # node --test, stubbed ssh/scp/sshfs/fusermount, no network needed
 ```
 
----
+## Attribution
 
-## English summary
+The remote-workspace core (host+directory binding, placeholder registration, agent tools confined to the workspace root) was inspired by [flymysql/dsh-remote](https://github.com/flymysql/dsh-remote) (MIT). Architecture was learned from its source; no code was copied.
 
-dsh-ssh adds an **SSH** Settings tab to DeepSeek Harness: add hosts (agent / key-path / pasted-key / password auth), test connections, and give the agent tools to exec short commands, transfer files, and offload heavy long-running jobs detached to remote machines (`ssh_job_start` → poll status/logs → kill), surviving disconnects and dsh restarts. Since 0.3.0 it also provides mount-free **remote workspaces** (core inspired by flymysql/dsh-remote, MIT — architecture only, no code copied): bind one host + remote directory, and the agent reads/edits/searches/builds directly on the remote via `ssh_ws_*` tools with paths confined to the workspace root; a local placeholder dir carries the binding meta and is registered as a dsh workspace when `ctx.workspaceRegistry` exists. Since 0.3.1 a remote workspace can be added directly from a button next to the sidebar **Add workspace** button via the host slot `sidebar.workspaces.header.action` (present in dsh 0.3.0-rc.4 source, absent in 0.2.2-rc.5; Settings > SSH remains the fallback). No IDE/editor/terminal/Git UI — that remains dsh-remote's territory. Since 0.2.0 it can also SSHFS-mount a host's `remoteWorkspacePath` at a local mountpoint (default `$DSH_HOME/ssh/mounts/<name>`) and register it as a dsh workspace (`SSH: <name>`) when `ctx.workspaceRegistry` exists; on older dsh it surfaces the mountpoint path for manual registration. Edit through the mount, run heavy builds via `ssh_job_start` with the remote cwd. Secrets stay in `$DSH_HOME/ssh` (0600), are never exposed to the model/UI/logs, and all ssh/scp/sshfs invocations use argument arrays. Install: `dsh plugin --profile web add ~/workspace/dsh-ssh`, restart, then Settings > SSH.
+## License
+
+MIT

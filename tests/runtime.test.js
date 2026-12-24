@@ -156,7 +156,7 @@ test('client.js registers settings section with mock ctx', async (t) => {
   assert.equal(mod.name, 'dsh-ssh-ui');
   const injections = [];
   mod.apply({
-    locale: { register: () => () => {}, bind: () => (key) => mod.__test.vi[key] },
+    locale: { register: () => () => {}, bind: () => (key) => mod.__test.en[key] },
     slots: {
       inject: (slot, register) => { injections.push({ slot, register }); },
       register: (meta, render) => ({ meta, render }),

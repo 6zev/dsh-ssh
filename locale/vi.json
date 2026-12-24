@@ -1,1 +1,0 @@
-{"meta": {"description": "Thêm host SSH trong Settings; agent chạy lệnh, tải file, đẩy job nặng/dài hơi sang máy từ xa, làm việc trong workspace remote gắn host+thư mục (không mount) hoặc mount SSHFS thành workspace dsh.", "title": "SSH — máy từ xa cho agent"}}
