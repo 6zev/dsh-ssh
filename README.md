@@ -1,6 +1,6 @@
 # dsh-ssh
 
-Plugin DeepSeek Harness (dsh): quản lý host SSH trong **Settings > SSH**, agent có tool để chạy lệnh, tải file và **đẩy job nặng/dài hơi sang máy remote** (build, download, train, test dài) để giảm tải host dsh. Job chạy detached trên remote — sống qua mất kết nối SSH và restart dsh. Từ 0.3.0 có **remote workspace không cần mount**: gắn một host + thư mục remote thành workspace, agent đọc/sửa/search/build thẳng trên remote qua tool `ssh_ws_*` (lõi lấy cảm hứng từ flymysql/dsh-remote, MIT — chỉ học kiến trúc, không copy code). Đường SSHFS mount của 0.2.0 vẫn giữ làm lựa chọn phụ.
+Plugin DeepSeek Harness (dsh): quản lý host SSH trong **Settings > SSH**, agent có tool để chạy lệnh, tải file và **đẩy job nặng/dài hơi sang máy remote** (build, download, train, test dài) để giảm tải host dsh. Job chạy detached trên remote — sống qua mất kết nối SSH và restart dsh. Từ 0.3.0 có **remote workspace không cần mount**: gắn một host + thư mục remote thành workspace, agent đọc/sửa/search/build thẳng trên remote qua tool `ssh_ws_*` (lõi lấy cảm hứng từ flymysql/dsh-remote, MIT — chỉ học kiến trúc, không copy code). Từ 0.3.1 thêm được workspace remote thẳng từ nút cạnh **Add workspace** ở sidebar (dsh có slot header action). Đường SSHFS mount của 0.2.0 vẫn giữ làm lựa chọn phụ.
 
 ## Cài đặt
 
@@ -83,6 +83,16 @@ dsh chỉ biết workspace là thư mục local, nên mỗi remote workspace có
 
 Lệnh tay: `/ssh ws list|create <name> <host> <remotePath>|use <name>|remove <name>`.
 
+### Thêm thẳng từ nút Add workspace của dsh (0.3.1)
+
+Cạnh nút **Add workspace** ở đầu danh sách workspace (sidebar) có thêm nút 🖥 **Thêm workspace remote (SSH)**:
+
+1. Bấm nút 🖥 → hộp thoại mở: chọn host đã cấu hình, duyệt thư mục trên máy remote (hoặc gõ đường dẫn), đặt tên (bỏ trống thì tự lấy theo tên thư mục).
+2. Bấm **Thêm workspace** → plugin tạo remote workspace (cùng record như tạo trong Settings, kiểm tra thư mục remote tồn tại trước) rồi nhờ dsh mở session mới trong workspace đó.
+3. Chưa có host nào đang bật thì hộp thoại chỉ đường vào **Settings > SSH** để thêm host trước.
+
+Cơ chế: dsh có slot client `sidebar.workspaces.header.action` dành đúng cho "thêm workspace bằng cách khác, vd thư mục không nằm trên máy này" — plugin đăng ký nút vào đó và dùng `addWorkspace(placeholderPath)` của host để mở. Slot này **có trong source dsh 0.3.0-rc.4** (đã kiểm chứng) và **không có trong bản 0.2.2-rc.5** (đã kiểm chứng bản cài local): trên dsh cũ nút 🖥 không hiện, cứ tạo workspace trong **Settings > SSH > Workspace remote** như cũ — hai đường tạo cùng một loại record, dùng lẫn nhau được. `/ssh status` có dòng nhắc việc này.
+
 ### Remote workspace hay SSHFS mount?
 
 | | Remote workspace (0.3.0) | SSHFS mount (0.2.0) |
@@ -157,4 +167,4 @@ npm test   # node --test, stub ssh/scp/sshfs/fusermount, không cần mạng
 
 ## English summary
 
-dsh-ssh adds an **SSH** Settings tab to DeepSeek Harness: add hosts (agent / key-path / pasted-key / password auth), test connections, and give the agent tools to exec short commands, transfer files, and offload heavy long-running jobs detached to remote machines (`ssh_job_start` → poll status/logs → kill), surviving disconnects and dsh restarts. Since 0.3.0 it also provides mount-free **remote workspaces** (core inspired by flymysql/dsh-remote, MIT — architecture only, no code copied): bind one host + remote directory, and the agent reads/edits/searches/builds directly on the remote via `ssh_ws_*` tools with paths confined to the workspace root; a local placeholder dir carries the binding meta and is registered as a dsh workspace when `ctx.workspaceRegistry` exists. No IDE/editor/terminal/Git UI — that remains dsh-remote's territory. Since 0.2.0 it can also SSHFS-mount a host's `remoteWorkspacePath` at a local mountpoint (default `$DSH_HOME/ssh/mounts/<name>`) and register it as a dsh workspace (`SSH: <name>`) when `ctx.workspaceRegistry` exists; on older dsh it surfaces the mountpoint path for manual registration. Edit through the mount, run heavy builds via `ssh_job_start` with the remote cwd. Secrets stay in `$DSH_HOME/ssh` (0600), are never exposed to the model/UI/logs, and all ssh/scp/sshfs invocations use argument arrays. Install: `dsh plugin --profile web add ~/workspace/dsh-ssh`, restart, then Settings > SSH.
+dsh-ssh adds an **SSH** Settings tab to DeepSeek Harness: add hosts (agent / key-path / pasted-key / password auth), test connections, and give the agent tools to exec short commands, transfer files, and offload heavy long-running jobs detached to remote machines (`ssh_job_start` → poll status/logs → kill), surviving disconnects and dsh restarts. Since 0.3.0 it also provides mount-free **remote workspaces** (core inspired by flymysql/dsh-remote, MIT — architecture only, no code copied): bind one host + remote directory, and the agent reads/edits/searches/builds directly on the remote via `ssh_ws_*` tools with paths confined to the workspace root; a local placeholder dir carries the binding meta and is registered as a dsh workspace when `ctx.workspaceRegistry` exists. Since 0.3.1 a remote workspace can be added directly from a button next to the sidebar **Add workspace** button via the host slot `sidebar.workspaces.header.action` (present in dsh 0.3.0-rc.4 source, absent in 0.2.2-rc.5; Settings > SSH remains the fallback). No IDE/editor/terminal/Git UI — that remains dsh-remote's territory. Since 0.2.0 it can also SSHFS-mount a host's `remoteWorkspacePath` at a local mountpoint (default `$DSH_HOME/ssh/mounts/<name>`) and register it as a dsh workspace (`SSH: <name>`) when `ctx.workspaceRegistry` exists; on older dsh it surfaces the mountpoint path for manual registration. Edit through the mount, run heavy builds via `ssh_job_start` with the remote cwd. Secrets stay in `$DSH_HOME/ssh` (0600), are never exposed to the model/UI/logs, and all ssh/scp/sshfs invocations use argument arrays. Install: `dsh plugin --profile web add ~/workspace/dsh-ssh`, restart, then Settings > SSH.

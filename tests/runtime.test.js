@@ -49,6 +49,7 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
   assert.ok(commands.has('ssh'));
   assert.deepEqual(routes.map((r) => r.path).sort(), [
     '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/test',
+    '/dsh-ssh/picker', '/dsh-ssh/picker/browse', '/dsh-ssh/picker/create',
     '/dsh-ssh/remote-browse', '/dsh-ssh/remote-workspaces', '/dsh-ssh/status',
     '/dsh-ssh/workspace',
   ]);
@@ -142,6 +143,7 @@ test('client.js registers settings section with mock ctx', async (t) => {
   new Function('window', code)(window);
   assert.equal(captured.id, 'dsh-ssh');
   const react = {
+    Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: (v) => [v, () => {}],
     useEffect: () => {},
@@ -152,16 +154,21 @@ test('client.js registers settings section with mock ctx', async (t) => {
     throw new Error(`unexpected require ${name}`);
   });
   assert.equal(mod.name, 'dsh-ssh-ui');
-  let section;
+  const injections = [];
   mod.apply({
     locale: { register: () => () => {}, bind: () => (key) => mod.__test.vi[key] },
     slots: {
-      inject: (slot, register) => { section = { slot, register }; },
+      inject: (slot, register) => { injections.push({ slot, register }); },
       register: (meta, render) => ({ meta, render }),
     },
     effect: (fn) => fn(),
   });
-  assert.equal(section.slot, 'settings.section');
+  const section = injections.find((i) => i.slot === 'settings.section');
+  assert.ok(section, 'settings section registered');
+  assert.ok(
+    injections.some((i) => i.slot === 'sidebar.workspaces.header.action'),
+    'header action registered',
+  );
   const registered = section.register();
   assert.equal(registered.meta.id, 'ssh');
   assert.equal(registered.meta.label(), 'SSH');

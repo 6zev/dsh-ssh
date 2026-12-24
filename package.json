@@ -14,7 +14,8 @@
     "client": {
       "inject": [
         "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ],
       "platform": "web"
     }
@@ -66,5 +67,5 @@
     "./lib/client.js"
   ],
   "type": "module",
-  "version": "0.3.0"
+  "version": "0.3.1"
 }
