@@ -1,1 +1,1 @@
-{"meta":{"description":"Thêm host SSH trong Settings, agent chạy lệnh, tải file và đẩy job nặng/dài hơi sang máy từ xa để giảm tải host dsh.","title":"SSH — máy từ xa cho agent"}}
+{"meta":{"description":"Thêm host SSH trong Settings, agent chạy lệnh, tải file, đẩy job nặng/dài hơi sang máy từ xa và mount thư mục remote thành workspace dsh (SSHFS).","title":"SSH — máy từ xa cho agent"}}

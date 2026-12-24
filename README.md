@@ -1,6 +1,6 @@
 # dsh-ssh
 
-Plugin DeepSeek Harness (dsh): quản lý host SSH trong **Settings > SSH**, agent có tool để chạy lệnh, tải file và **đẩy job nặng/dài hơi sang máy remote** (build, download, train, test dài) để giảm tải host dsh. Job chạy detached trên remote — sống qua mất kết nối SSH và restart dsh.
+Plugin DeepSeek Harness (dsh): quản lý host SSH trong **Settings > SSH**, agent có tool để chạy lệnh, tải file và **đẩy job nặng/dài hơi sang máy remote** (build, download, train, test dài) để giảm tải host dsh. Job chạy detached trên remote — sống qua mất kết nối SSH và restart dsh. Từ 0.2.0 còn **mount thư mục remote thành workspace dsh** qua SSHFS để agent sửa file trực tiếp bằng tool file thường.
 
 ## Cài đặt
 
@@ -29,6 +29,46 @@ ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
 ssh-copy-id -p <port> <user>@<host>
 ```
 
+## Mount thư mục remote thành workspace (0.2.0)
+
+Workspace của dsh là bản ghi bền vững trên **thư mục local** (session gom theo cwd) — không có backend filesystem remote. Nên plugin mount thư mục remote bằng **SSHFS** lên một mountpoint local, rồi đăng ký mountpoint đó thành workspace tên `SSH: <host>` nếu bản dsh đang chạy có `ctx.workspaceRegistry` (dsh mới). dsh cũ không có registry thì mount vẫn chạy, trạng thái sẽ đưa đường dẫn mountpoint để anh thêm thành workspace/project thủ công trong UI dsh, hoặc dùng thẳng đường dẫn đó.
+
+### Cài sshfs trên host dsh
+
+| Nền tảng | Cài |
+|---|---|
+| Debian/Ubuntu | `sudo apt install sshfs` |
+| Arch | `sudo pacman -S sshfs` |
+| Fedora | `sudo dnf install fuse-sshfs` |
+| macOS | Cài macFUSE (macfuse.github.io) + `brew install gromgit/fuse/sshfs-mac`, cho phép system extension, restart dsh |
+| Windows | WinFsp + SSHFS-Win — mount kiểu drive letter/UNC nên đăng ký workspace chỉ best-effort; nên chạy dsh trên Linux/macOS cho tính năng mount |
+
+Thiếu sshfs thì Mount báo lỗi rõ kèm hướng dẫn cài theo nền tảng, không crash plugin.
+
+### Mount workspace đầu tiên
+
+1. Settings > SSH > sửa host: điền **Thư mục workspace trên remote** (vd `~/project` hoặc `/srv/app`; phải tuyệt đối hoặc `~/...`).
+2. Tuỳ chọn: **Mountpoint local** (mặc định `$DSH_HOME/ssh/mounts/<name>`, tạo 0700), **Tự mount khi dsh khởi động**, **Mount chỉ-đọc**.
+3. Bấm **Mount workspace**. Card host hiện trạng thái: đã mount/chưa mount/stale + mountpoint + đã đăng ký workspace hay chưa. **Unmount**/**Remount** ngay trên card.
+4. Mở workspace `SSH: <name>` (nếu đã đăng ký) hoặc trỏ session vào mountpoint — agent sửa file bằng tool file thường tại mountpoint.
+
+Lệnh tay: `/ssh workspace <name> [mount|unmount|remount|status]`. Tool cho agent: `ssh_workspace_mount`, `ssh_workspace_unmount`, `ssh_workspace_status`.
+
+### Sửa qua mount, build qua job
+
+- **Sửa/đọc file**: qua mountpoint bằng tool file thường — tiện, thấy ngay trên remote.
+- **Build/test/lệnh nặng**: dùng `ssh_job_start` với `cwd` = đường dẫn **remote**, KHÔNG chạy qua FUSE. Quét đệ quy lớn (grep/find toàn repo, `node_modules`) qua mount rất chậm do độ trễ FUSE — chạy các lệnh đó trên remote bằng `ssh_exec`/`ssh_job_start`.
+- Mount dùng `reconnect`, keepalive 15s×3, cache ngắn (5s) nên sửa file phía remote thấy lại nhanh; symlink remote không follow sang máy local.
+
+### Unmount, stale, busy
+
+- Unmount mặc định **giữ đăng ký workspace** để session cũ vẫn gom dưới workspace đó khi chưa mount lại. Muốn gỡ đăng ký: tool `ssh_workspace_unmount` với `unregister=true`, hoặc config `unregisterWorkspaceOnUnmount: true`. Gỡ đăng ký không xoá thư mục/file/session.
+- Mount **stale** (mạng rớt/máy remote reboot: còn trong bảng mount nhưng không trả lời) hiện trạng thái STALE — bấm **Remount** (unmount rồi mount lại; stale cứng sẽ lazy-detach). Đừng cố đọc file qua mount stale, sẽ treo.
+- Unmount báo **busy**: còn file/session đang dùng mountpoint — đóng chúng rồi unmount lại. Plugin không bao giờ kill process của anh; lazy unmount (`force=true` qua tool) chỉ khi anh chủ động yêu cầu.
+- An toàn mountpoint: từ chối thư mục hệ thống (`/`, `/etc`, `/usr`...), home root, `$DSH_HOME`, symlink, và thư mục không rỗng không phải plugin tạo — không mount đè lên file của anh. Host đang tắt thì không mount/auto-mount.
+- Auto-mount lúc khởi động chạy nền cho host bật `autoMount` + đang enabled; lỗi chỉ ghi log, không chặn dsh khởi động.
+
+
 ## Agent dùng thế nào
 
 | Tool | Việc |
@@ -39,10 +79,11 @@ ssh-copy-id -p <port> <user>@<host>
 | `ssh_job_status` / `ssh_job_logs` | Poll trạng thái / xem log (tail) |
 | `ssh_job_list` / `ssh_job_kill` | Danh sách job / kill cả process group |
 | `ssh_upload` / `ssh_download` | scp file/thư mục, có giới hạn dung lượng |
+| `ssh_workspace_mount` / `ssh_workspace_unmount` / `ssh_workspace_status` | Mount/unmount/xem trạng thái workspace SSHFS + đăng ký workspace |
 
 Ví dụ luồng offload: agent `ssh_upload` source → `ssh_job_start` chạy build → làm việc khác → `ssh_job_logs` xem tiến độ → `ssh_download` artifact. Job trên remote nằm ở `~/<remoteJobDir>/<jobId>/` (`cmd.sh`, `log`, `pid`, `exit`); trạng thái phía dsh lưu ở `$DSH_HOME/ssh/jobs.json` nên restart dsh vẫn poll/kill được.
 
-Lệnh cho người dùng: `/ssh status|hosts|jobs|test <name>`.
+Lệnh cho người dùng: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmount|remount|status]`.
 
 ## Bảo mật & lưu trữ
 
@@ -64,11 +105,12 @@ Lệnh cho người dùng: `/ssh status|hosts|jobs|test <name>`.
 | `maxOutputBytes` | 65536 | Trần output mỗi stream (cắt giữa, có marker) |
 | `connectionReuse` | `true` | ControlMaster dùng lại kết nối |
 
-Thêm qua `cordis.patch.yml` khi cần: `maxTransferBytes` (512MB), `strictHostKeyChecking`, `remoteJobDir` (`.dsh-ssh/jobs`), `sshBinary`/`scpBinary`.
+Thêm qua `cordis.patch.yml` khi cần: `maxTransferBytes` (512MB), `strictHostKeyChecking`, `remoteJobDir` (`.dsh-ssh/jobs`), `sshBinary`/`scpBinary`/`sshfsBinary`/`fusermountBinary`, `unregisterWorkspaceOnUnmount` (mặc định `false` = giữ đăng ký workspace khi unmount).
 
 ## Giới hạn đã biết
 
-- Chưa verify trên dsh thật + SSH server thật (test dùng stub ssh/scp nhưng job lifecycle chạy thật qua `setsid/nohup` trong sandbox). Lần đầu dùng hãy Test kết nối và thử một job ngắn.
+- Chưa verify trên dsh thật + SSH server thật + sshfs/FUSE thật (test dùng stub ssh/scp/sshfs/fusermount nhưng job lifecycle chạy thật qua `setsid/nohup` trong sandbox; đăng ký workspace test bằng mock registry). Lần đầu dùng hãy Test kết nối, thử một job ngắn, rồi mount thử một thư mục nhỏ.
+- Đăng ký workspace tự động cần bản dsh có `ctx.workspaceRegistry`; bản cũ hơn thì thêm mountpoint thành workspace thủ công như hướng dẫn ở mục mount.
 - Password auth cần OpenSSH ≥ 8.4 (`SSH_ASKPASS_REQUIRE`); key/agent không bị ảnh hưởng.
 - Job remote giả định POSIX sh + `base64`, `setsid`, `nohup` (Linux/macOS). Windows remote chưa hỗ trợ job.
 - Chưa có allowlist lệnh theo host; kiểm soát bằng user SSH ít quyền + tắt host khi không dùng.
@@ -76,11 +118,11 @@ Thêm qua `cordis.patch.yml` khi cần: `maxTransferBytes` (512MB), `strictHostK
 ## Test
 
 ```sh
-npm test   # node --test, stub ssh/scp, không cần mạng
+npm test   # node --test, stub ssh/scp/sshfs/fusermount, không cần mạng
 ```
 
 ---
 
 ## English summary
 
-dsh-ssh adds an **SSH** Settings tab to DeepSeek Harness: add hosts (agent / key-path / pasted-key / password auth), test connections, and give the agent tools to exec short commands, transfer files, and offload heavy long-running jobs detached to remote machines (`ssh_job_start` → poll status/logs → kill), surviving disconnects and dsh restarts. Secrets stay in `$DSH_HOME/ssh` (0600), are never exposed to the model/UI/logs, and all ssh/scp invocations use argument arrays. Install: `dsh plugin --profile web add ~/workspace/dsh-ssh`, restart, then Settings > SSH.
+dsh-ssh adds an **SSH** Settings tab to DeepSeek Harness: add hosts (agent / key-path / pasted-key / password auth), test connections, and give the agent tools to exec short commands, transfer files, and offload heavy long-running jobs detached to remote machines (`ssh_job_start` → poll status/logs → kill), surviving disconnects and dsh restarts. Since 0.2.0 it can also SSHFS-mount a host's `remoteWorkspacePath` at a local mountpoint (default `$DSH_HOME/ssh/mounts/<name>`) and register it as a dsh workspace (`SSH: <name>`) when `ctx.workspaceRegistry` exists; on older dsh it surfaces the mountpoint path for manual registration. Edit through the mount, run heavy builds via `ssh_job_start` with the remote cwd. Secrets stay in `$DSH_HOME/ssh` (0600), are never exposed to the model/UI/logs, and all ssh/scp/sshfs invocations use argument arrays. Install: `dsh plugin --profile web add ~/workspace/dsh-ssh`, restart, then Settings > SSH.

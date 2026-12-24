@@ -40,12 +40,14 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
   rt.runner.env = env;
 
   for (const name of ['ssh_hosts', 'ssh_exec', 'ssh_job_start', 'ssh_job_status',
-    'ssh_job_logs', 'ssh_job_list', 'ssh_job_kill', 'ssh_upload', 'ssh_download']) {
+    'ssh_job_logs', 'ssh_job_list', 'ssh_job_kill', 'ssh_upload', 'ssh_download',
+    'ssh_workspace_mount', 'ssh_workspace_unmount', 'ssh_workspace_status']) {
     assert.ok(tools.has(name), `tool ${name}`);
   }
   assert.ok(commands.has('ssh'));
   assert.deepEqual(routes.map((r) => r.path).sort(), [
     '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/test', '/dsh-ssh/status',
+    '/dsh-ssh/workspace',
   ]);
   assert.equal(sections[0]?.name, 'dsh-ssh:guide');
 
