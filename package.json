@@ -6,7 +6,7 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.19.0"
   },
-  "description": "DeepSeek Harness plugin: SSH hosts in Settings, remote workspaces bound to a host+directory (agent reads/edits/searches/builds on the remote, no mount), offload heavy long-running jobs, optional SSHFS workspace mount",
+  "description": "DeepSeek Harness plugin: SSH control panel in Settings (host health, jobs panel, workspace manager, quick exec, ssh-config import), remote workspaces bound to a host+directory (agent reads/edits/searches/builds on the remote, no mount), offload heavy long-running jobs, optional SSHFS workspace mount",
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -67,5 +67,5 @@
     "./lib/client.js"
   ],
   "type": "module",
-  "version": "0.3.4"
+  "version": "0.4.0"
 }

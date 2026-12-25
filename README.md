@@ -1,6 +1,6 @@
 # dsh-ssh
 
-A DeepSeek Harness (dsh) plugin: manage SSH hosts in **Settings > SSH**, and give the agent tools to run commands, transfer files, and **offload heavy or long-running jobs to a remote machine** (builds, downloads, training, long test runs) so the dsh host stays unloaded. Jobs run detached on the remote — they survive SSH disconnects and dsh restarts. Since 0.3.0 there are also **remote workspaces with no mount**: bind one host + remote directory as a workspace and the agent reads/edits/searches/builds directly on the remote via the `ssh_ws_*` tools (core inspired by flymysql/dsh-remote, MIT — architecture learned, no code copied). Since 0.3.3 the **Select Workspace Directory** dialog gains a **Remote** tab (same directory-flow mechanism as flymysql/dsh-remote). The SSHFS mount path from 0.2.0 remains as a secondary option.
+A DeepSeek Harness (dsh) plugin: manage SSH hosts in **Settings > SSH**, and give the agent tools to run commands, transfer files, and **offload heavy or long-running jobs to a remote machine** (builds, downloads, training, long test runs) so the dsh host stays unloaded. Jobs run detached on the remote — they survive SSH disconnects and dsh restarts. Since 0.3.0 there are also **remote workspaces with no mount**: bind one host + remote directory as a workspace and the agent reads/edits/searches/builds directly on the remote via the `ssh_ws_*` tools (core inspired by flymysql/dsh-remote, MIT — architecture learned, no code copied). Since 0.3.3 the **Select Workspace Directory** dialog gains a **Remote** tab (same directory-flow mechanism as flymysql/dsh-remote). The SSHFS mount path from 0.2.0 remains as a secondary option. Since 0.4.0 the Settings page is a small control panel: host cards with health status, a jobs panel, a remote-workspace manage list, quick exec, and import/export.
 
 ## Install
 
@@ -22,7 +22,7 @@ Requirements: an OpenSSH client on the dsh host (`ssh`/`scp` in PATH — usually
    - **Paste private key** — the key is written to `$DSH_HOME/ssh/keys/<id>.key` (0600).
    - **Password** — stored in `$DSH_HOME/ssh/hosts.json` (0600) and passed to ssh via `SSH_ASKPASS` (never via argv). Use only when no key is available.
 3. Optionally set **Remote directory** (one field: default cwd for commands/jobs *and* the SSHFS mount source, e.g. `~/project`) and **Notes for the agent** ("8 cores, docker available") so it picks the right machine.
-4. Click **Test connection**. On first connect to a new host the plugin fetches its host key (`ssh-keyscan`) and asks you to confirm the **SHA256 fingerprint** before trusting it — compare it with your provider console or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server. The trusted fingerprint stays visible on the host card (🔑). Once trusted and the test passes, the agent can use the host immediately. Toggle a host off (button on its card) to make every tool refuse it.
+4. Click **Test**. On first connect to a new host the plugin fetches its host key (`ssh-keyscan`) and asks you to confirm the **SHA256 fingerprint** before trusting it — compare it with your provider console or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server. The trusted fingerprint stays visible on the host card (🔑). Once trusted and the test passes, the agent can use the host immediately. Toggle a host off (button on its card) to make every tool refuse it.
 
 No key yet? Create one and install it on the remote:
 
@@ -30,6 +30,16 @@ No key yet? Create one and install it on the remote:
 ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
 ssh-copy-id -p <port> <user>@<host>
 ```
+
+## Settings > SSH control panel (0.4.0)
+
+- **Host cards** show a status dot (healthy / untrusted key / last test failed / disabled), auth badge, trusted fingerprint (short), last-checked time with latency and a health summary (`uname`, free disk on `$HOME`), plus workspace/running-job counts. **Test** runs a one-round-trip health probe and persists the snapshot; **Test all** sweeps every enabled host (untrusted hosts are reported, never silently trusted). With more than three hosts a search box filters by name/address/notes/tags.
+- **Quick exec** on each card runs one command (30 s default) and shows the output tail — same host-key trust gate as the agent tools.
+- **Offloaded jobs panel**: every detached job across hosts with status, start time and command; **Refresh** probes live status, **Logs** tails the remote log, **Kill** stops the process group.
+- **Remote workspaces list** (manage only — creation stays in Add workspace → Remote tab): bound host + directory, active marker, missing/disabled-host warnings, **Set active**, **Rename**, **Remove** (remote files untouched).
+- **Duplicate** copies a host under a fresh name/id (secrets copied locally, never exported).
+- **Import & export**: **Scan ~/.ssh/config** lists `Host` entries (wildcards skipped; only `HostName`/`Port`/`User`/`IdentityFile` are read — paths, never key material) and imports the selected ones as key-path/agent hosts, merging by name and warning on `ProxyJump` (not supported yet). **Export hosts JSON** produces a portable definition list with **secrets excluded**; **Import hosts JSON** merges by name, keeps existing secrets, and downgrades password/pasted-key auth to agent with a warning until you re-enter the secret.
+- The **Select Workspace Directory** dialog gained breadcrumbs, recent remote folders (from existing workspaces), favorite folders (★, stored in browser local storage), host trust/latency in the picker, and Esc/Enter keyboard handling. Styling follows the host `--dsw-*` theme variables (light/dark automatic).
 
 ## Remote workspaces — no mount, the agent works on the remote (0.3.0)
 
@@ -125,7 +135,7 @@ User command: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmoun
 - Data lives in `$DSH_HOME/ssh/` (directory 0700): `hosts.json` + `jobs.json` at 0600, `keys/` at 0700, a plugin-private `known_hosts`, ControlMaster sockets in `cm/`.
 - Secrets are **never** returned to the model/UI/logs: the UI only sees a "secret stored" flag, and leaving the secret field empty when editing a host keeps the existing secret.
 - Every command runs `ssh`/`scp` via argument arrays (no local shell string building); host/username are strictly validated against option injection. A remote command is a shell command by the tool's very nature — what the agent can run on the remote is exactly what that SSH user can run, so use a least-privilege user for important hosts.
-- Host keys (0.3.4): default `hostKeyPolicy: "prompt"` — the plugin keeps its own `known_hosts` (0600, never your `~/.ssh/known_hosts`), and a new host's key must be confirmed by fingerprint in Settings > SSH (**Test connection** or **Trust host key**) before ssh/scp/sshfs run with `StrictHostKeyChecking=yes`. Agent tools refuse untrusted hosts with a clear message; they never silently accept a first key. If a key later **changes**, connections fail closed naming the trusted and newly presented fingerprints — use **Reset host key** on the host card, then re-confirm, only if the server was legitimately rebuilt. `hostKeyPolicy: "accept-new"` restores the pre-0.3.4 auto-pin-on-first-use; `"off"` disables checking (not recommended). The legacy `strictHostKeyChecking` config still maps onto these policies.
+- Host keys (0.3.4): default `hostKeyPolicy: "prompt"` — the plugin keeps its own `known_hosts` (0600, never your `~/.ssh/known_hosts`), and a new host's key must be confirmed by fingerprint in Settings > SSH (**Test** or **Trust host key**) before ssh/scp/sshfs run with `StrictHostKeyChecking=yes`. Agent tools refuse untrusted hosts with a clear message; they never silently accept a first key. If a key later **changes**, connections fail closed naming the trusted and newly presented fingerprints — use **Reset host key** on the host card, then re-confirm, only if the server was legitimately rebuilt. `hostKeyPolicy: "accept-new"` restores the pre-0.3.4 auto-pin-on-first-use; `"off"` disables checking (not recommended). The legacy `strictHostKeyChecking` config still maps onto these policies.
 - Killing a job verifies the `/proc/<pid>/cmdline` marker contains that job's own `run.sh` — a recycled pid is never killed by mistake.
 - The Settings routes are not behind dsh's token gate, so they carry a same-origin guard; responses are always redacted.
 
@@ -141,7 +151,7 @@ User command: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmoun
 | `connectionReuse` | `true` | Reuse connections via ControlMaster |
 | `hostKeyPolicy` | `prompt` | `prompt` = confirm fingerprint in Settings first; `accept-new` = auto-pin first key; `off` = no checking |
 
-Add via `cordis.patch.yml` when needed: `hostKeyPolicy` (`prompt` default | `accept-new` | `off`), `maxWorkspaceFileBytes` (1 MB), `workspaceIgnoreDirs`, `maxTransferBytes` (512 MB), `remoteJobDir` (`.dsh-ssh/jobs`), `sshBinary`/`scpBinary`/`sshfsBinary`/`fusermountBinary`, `unregisterWorkspaceOnUnmount` (default `false` = keep the workspace registration on unmount).
+Add via `cordis.patch.yml` when needed: `hostKeyPolicy` (`prompt` default | `accept-new` | `off`), `maxWorkspaceFileBytes` (1 MB), `workspaceIgnoreDirs`, `maxTransferBytes` (512 MB), `remoteJobDir` (`.dsh-ssh/jobs`), `sshConfigPath` (override the `~/.ssh/config` import source), `sshBinary`/`scpBinary`/`sshfsBinary`/`fusermountBinary`, `unregisterWorkspaceOnUnmount` (default `false` = keep the workspace registration on unmount).
 
 ## Known limitations
 
