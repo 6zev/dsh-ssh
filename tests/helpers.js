@@ -10,13 +10,84 @@ import { RemoteWorkspaceManager } from '../lib/workspace.js';
 // Fake OpenSSH: `ssh [opts] user@host <remote command>` runs the command
 // with sh -c and HOME pointed at a sandbox "remote" dir, so job
 // lifecycle (setsid/nohup/pid/exit files) is exercised for real.
-// Every invocation's argv is appended as JSON to $FAKE_SSH_LOG.
-const FAKE_SSH = `#!/bin/sh
-printf '%s\\n' "$*" >> "$FAKE_SSH_LOG"
-# last arg = remote command, second last = destination
-for last; do :; done
-HOME="$FAKE_REMOTE_HOME" exec sh -c "$last"
+// Every invocation's argv is appended to $FAKE_SSH_LOG. Host-key
+// checking is simulated against $FAKE_HOSTKEY_BLOB_FILE (the key the
+// "server" currently presents) and the -o UserKnownHostsFile file:
+// strict=yes with no/different pinned key fails like real ssh,
+// accept-new pins on first use.
+const FAKE_SSH = `#!/usr/bin/env node
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_SSH_LOG, args.join(' ') + '\\n');
+let port = '22'; let strict = ''; let knownHosts = '';
+const positional = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '-p') { port = args[++i]; continue; }
+  if (a === '-i') { i++; continue; }
+  if (a === '-o') {
+    const v = args[++i] || '';
+    if (v.startsWith('StrictHostKeyChecking=')) strict = v.slice(22);
+    if (v.startsWith('UserKnownHostsFile=')) knownHosts = v.slice(19);
+    continue;
+  }
+  if (a.startsWith('-')) continue;
+  positional.push(a);
+}
+const dest = positional[positional.length - 2] || '';
+const command = positional[positional.length - 1] || '';
+const host = dest.includes('@') ? dest.split('@').pop() : dest;
+const blobFile = process.env.FAKE_HOSTKEY_BLOB_FILE;
+const blob = blobFile && fs.existsSync(blobFile) ? fs.readFileSync(blobFile, 'utf8').trim() : '';
+if (blob && knownHosts && strict && strict !== 'no') {
+  const key = port === '22' ? host : '[' + host + ']:' + port;
+  const lines = fs.existsSync(knownHosts)
+    ? fs.readFileSync(knownHosts, 'utf8').split('\\n').filter(Boolean) : [];
+  const mine = lines.map((l) => l.split(/\\s+/)).filter((p) => p[0] === key);
+  if (mine.length && !mine.some((p) => p[2] === blob)) {
+    console.error('@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@');
+    console.error('@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @');
+    console.error('Host key verification failed.');
+    process.exit(255);
+  }
+  if (!mine.length) {
+    if (strict === 'accept-new') {
+      fs.appendFileSync(knownHosts, key + ' ssh-ed25519 ' + blob + '\\n');
+    } else {
+      console.error('No ED25519 host key is known for ' + key + ' and you have requested strict checking.');
+      console.error('Host key verification failed.');
+      process.exit(255);
+    }
+  }
+}
+const child = spawnSync('sh', ['-c', command], {
+  env: { ...process.env, HOME: process.env.FAKE_REMOTE_HOME },
+  stdio: 'inherit',
+});
+process.exit(child.status ?? 1);
 `;
+
+// Fake ssh-keyscan: prints the currently presented key for the host.
+const FAKE_KEYSCAN = `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+let port = '22'; const positional = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '-p' || args[i] === '-T') { if (args[i] === '-p') port = args[i + 1]; i++; continue; }
+  if (args[i].startsWith('-')) continue;
+  positional.push(args[i]);
+}
+const host = positional[positional.length - 1];
+const blobFile = process.env.FAKE_HOSTKEY_BLOB_FILE;
+const blob = blobFile && fs.existsSync(blobFile) ? fs.readFileSync(blobFile, 'utf8').trim() : '';
+if (!host || !blob) { console.error('keyscan: no key'); process.exit(1); }
+const key = port === '22' ? host : '[' + host + ']:' + port;
+console.log(key + ' ssh-ed25519 ' + blob);
+`;
+
+export const HOSTKEY_BLOB_V1 = Buffer.from('dsh-ssh-fake-host-key-v1-0123456789abcdef').toString('base64');
+export const HOSTKEY_BLOB_V2 = Buffer.from('dsh-ssh-fake-host-key-v2-fedcba9876543210').toString('base64');
 
 // Fake scp: `scp [opts] [--] src dst`; remote side is user@host:path
 // mapped under $FAKE_REMOTE_HOME (~/ and relative paths too).
@@ -78,7 +149,7 @@ const lines = fs.readFileSync(process.env.FAKE_PROC_MOUNTS, 'utf8').split('\\n')
 fs.writeFileSync(process.env.FAKE_PROC_MOUNTS, lines.length ? lines.join('\\n') + '\\n' : '');
 `;
 
-export function makeSandbox(t) {
+export function makeSandbox(t, configOverrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ssh-test-'));
   const remoteHome = path.join(root, 'remote-home');
   const binDir = path.join(root, 'bin');
@@ -86,10 +157,14 @@ export function makeSandbox(t) {
   fs.mkdirSync(binDir, { recursive: true });
   const sshStub = path.join(binDir, 'ssh');
   const scpStub = path.join(binDir, 'scp');
+  const keyscanStub = path.join(binDir, 'ssh-keyscan');
   const sshfsStub = path.join(binDir, 'sshfs');
   const fusermountStub = path.join(binDir, 'fusermount');
   fs.writeFileSync(sshStub, FAKE_SSH, { mode: 0o755 });
   fs.writeFileSync(scpStub, FAKE_SCP, { mode: 0o755 });
+  fs.writeFileSync(keyscanStub, FAKE_KEYSCAN, { mode: 0o755 });
+  const hostkeyBlobFile = path.join(root, 'hostkey-blob');
+  fs.writeFileSync(hostkeyBlobFile, HOSTKEY_BLOB_V1);
   fs.writeFileSync(sshfsStub, FAKE_SSHFS, { mode: 0o755 });
   fs.writeFileSync(fusermountStub, FAKE_FUSERMOUNT, { mode: 0o755 });
   const logFile = path.join(root, 'ssh-argv.log');
@@ -107,11 +182,18 @@ export function makeSandbox(t) {
     FAKE_MOUNT_LOG: mountLogFile,
     FAKE_PROC_MOUNTS: procMountsFile,
     FAKE_MOUNT_BUSY_FILE: busyFile,
+    FAKE_HOSTKEY_BLOB_FILE: hostkeyBlobFile,
   };
   const config = normalizeConfig({
-    sshBinary: sshStub, scpBinary: scpStub, connectionReuse: false,
+    sshBinary: sshStub, scpBinary: scpStub, sshKeyscanBinary: keyscanStub,
+    connectionReuse: false,
+    // Existing suites exercise exec/jobs/mounts; default them to the
+    // pre-0.3.4 auto-accept so they do not need a trust step. Host-key
+    // tests pass { hostKeyPolicy: 'prompt' } explicitly.
+    hostKeyPolicy: 'accept-new',
     sshfsBinary: sshfsStub, fusermountBinary: fusermountStub,
     umountBinary: fusermountStub, procMountsFile,
+    ...configOverrides,
   });
   const store = new Store(config, env);
   const runner = new SshRunner(store, config, env);
@@ -120,6 +202,7 @@ export function makeSandbox(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return {
     root, remoteHome, env, config, store, runner, mount, remoteWs, logFile, sshStub, scpStub,
+    keyscanStub, hostkeyBlobFile,
     sshfsStub, fusermountStub, mountLogFile, procMountsFile, busyFile,
   };
 }

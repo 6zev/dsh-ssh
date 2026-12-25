@@ -34,7 +34,9 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
 
   const { ctx, tools, commands, routes, sections } = mockCtx(env);
   const rt = apply(ctx, {
-    sshBinary: config.sshBinary, scpBinary: config.scpBinary, connectionReuse: false,
+    sshBinary: config.sshBinary, scpBinary: config.scpBinary,
+    sshKeyscanBinary: config.sshKeyscanBinary, connectionReuse: false,
+    hostKeyPolicy: 'accept-new',
   });
   // runner env must carry the fake-remote vars for the stub
   rt.runner.env = env;
@@ -48,7 +50,7 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
   }
   assert.ok(commands.has('ssh'));
   assert.deepEqual(routes.map((r) => r.path).sort(), [
-    '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/test',
+    '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/hostkey', '/dsh-ssh/hosts/test',
     '/dsh-ssh/local/browse', '/dsh-ssh/picker', '/dsh-ssh/picker/browse', '/dsh-ssh/picker/create',
     '/dsh-ssh/remote-browse', '/dsh-ssh/remote-workspaces', '/dsh-ssh/status',
     '/dsh-ssh/workspace',

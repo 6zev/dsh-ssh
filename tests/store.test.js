@@ -61,7 +61,8 @@ test('secrets: password + pasted key stored, never exposed, keep-on-empty', (t) 
 
 test('validation rejects shell-ish and incomplete hosts', (t) => {
   const { store } = makeSandbox(t);
-  assert.throws(() => store.upsertHost({ name: 'x;rm', host: 'h', username: 'u' }), /name/);
+  assert.throws(() => store.upsertHost({ name: 'x/y', host: 'h', username: 'u' }), /name/);
+  assert.throws(() => store.upsertHost({ name: 'x\ny', host: 'h', username: 'u' }), /name/);
   assert.throws(() => store.upsertHost({ name: 'x', host: 'h; rm -rf /', username: 'u' }), /host/);
   assert.throws(() => store.upsertHost({ name: 'x', host: 'h', username: '-oProxyCommand=evil' }), /username/);
   assert.throws(() => store.upsertHost({ name: 'x', host: 'h', username: 'u', port: 99999 }), /port/);

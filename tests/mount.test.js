@@ -45,7 +45,7 @@ test('mount registers workspace; unmount keeps registration by default', async (
 
   const before = await mount.status(record);
   assert.equal(before.state, 'not-mounted');
-  assert.equal(before.mountpoint, path.join(sb.store.mountsDir, 'vps'));
+  assert.equal(before.mountpoint, path.join(sb.store.mountsDir, record.id), 'mountpoint derives from stable id');
   assert.equal(before.workspace.registered, false);
 
   const mounted = await mount.mount(record);
@@ -216,7 +216,7 @@ test('routes: workspace actions + status workspaces, same-origin guard', async (
 
   const status = await call(byPath['/dsh-ssh/status'], 'GET');
   assert.equal(status.payload.workspaces[0].state, 'mounted');
-  assert.ok(status.payload.workspaces[0].mountpoint.endsWith('/vps'));
+  assert.ok(status.payload.workspaces[0].mountpoint.includes(sb.store.requireHost('vps').id));
 
   const cross = await call(byPath['/dsh-ssh/workspace'], 'POST',
     { name: 'vps', action: 'unmount' },
@@ -252,6 +252,7 @@ test('apply: workspace tools + /ssh workspace + startup auto-mount registers', a
     sshBinary: sb.config.sshBinary, scpBinary: sb.config.scpBinary,
     sshfsBinary: sb.config.sshfsBinary, fusermountBinary: sb.config.fusermountBinary,
     umountBinary: sb.config.umountBinary, procMountsFile: sb.config.procMountsFile,
+    sshKeyscanBinary: sb.config.sshKeyscanBinary, hostKeyPolicy: 'accept-new',
     connectionReuse: false,
   });
   rt.runner.env = sb.env;
@@ -259,7 +260,7 @@ test('apply: workspace tools + /ssh workspace + startup auto-mount registers', a
 
   const mounted = await waitFor(async () => {
     const s = await tools.get('ssh_workspace_status').execute({ host: 'vps' });
-    return s.state === 'mounted' ? s : undefined;
+    return s.state === 'mounted' && s.workspace.registered ? s : undefined;
   });
   assert.ok(mounted, 'auto-mount on startup');
   assert.equal(mounted.workspace.registered, true);

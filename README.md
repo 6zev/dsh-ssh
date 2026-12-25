@@ -15,14 +15,14 @@ Requirements: an OpenSSH client on the dsh host (`ssh`/`scp` in PATH — usually
 
 ## Add your first host
 
-1. Settings > SSH > **Add host**: set a name (e.g. `vps-sg`), host/IP, port, username.
+1. Settings > SSH > **Add host**: set a name — any free-form label, e.g. `US 6-8 (107.175.127.199)` (spaces/parentheses/unicode fine; names must be unique, and each host also gets a stable internal id used for paths, so renaming is safe) — plus host/IP, port, username.
 2. Pick an auth method, in order of preference:
    - **SSH agent / default keys** — uses the existing keys of the user running dsh (`~/.ssh`); no secret is stored.
    - **Private key file path** — a key file on the dsh host, e.g. `~/.ssh/id_ed25519`.
-   - **Paste private key** — the key is written to `$DSH_HOME/ssh/keys/<name>.key` (0600).
+   - **Paste private key** — the key is written to `$DSH_HOME/ssh/keys/<id>.key` (0600).
    - **Password** — stored in `$DSH_HOME/ssh/hosts.json` (0600) and passed to ssh via `SSH_ASKPASS` (never via argv). Use only when no key is available.
-3. Add tags/notes so the agent picks the right machine (e.g. `gpu, build` / "8 cores, docker available"), and a default working directory if you want one.
-4. Click **Test connection** — once it passes, the agent can use the host immediately. Toggle a host off to make every tool refuse it.
+3. Optionally set **Remote directory** (one field: default cwd for commands/jobs *and* the SSHFS mount source, e.g. `~/project`) and **Notes for the agent** ("8 cores, docker available") so it picks the right machine.
+4. Click **Test connection**. On first connect to a new host the plugin fetches its host key (`ssh-keyscan`) and asks you to confirm the **SHA256 fingerprint** before trusting it — compare it with your provider console or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server. The trusted fingerprint stays visible on the host card (🔑). Once trusted and the test passes, the agent can use the host immediately. Toggle a host off (button on its card) to make every tool refuse it.
 
 No key yet? Create one and install it on the remote:
 
@@ -79,8 +79,8 @@ If sshfs is missing, Mount reports a clear error with per-platform install guida
 
 ### Mount your first workspace
 
-1. Settings > SSH > edit the host: fill in **Remote workspace directory** (e.g. `~/project` or `/srv/app`; must be absolute or `~/...`).
-2. Optional: **Local mountpoint** (default `$DSH_HOME/ssh/mounts/<name>`, created 0700), **Auto-mount workspace on dsh startup**, **Mount read-only**.
+1. Settings > SSH > edit the host: fill in **Remote directory** (e.g. `~/project` or `/srv/app`; must be absolute or `~/...`).
+2. Optional, under **SSHFS mount (advanced)**: **Auto-mount workspace on dsh startup**, **Mount read-only**. The local mountpoint is derived automatically (`$DSH_HOME/ssh/mounts/<id>`, created 0700; a pre-0.3.4 `mounts/<name>` directory keeps being used).
 3. Click **Mount workspace**. The host card shows the state: mounted / not mounted / stale + mountpoint + whether it is registered as a workspace. **Unmount**/**Remount** are right on the card.
 4. Open the `SSH: <name>` workspace (if registered) or point a session at the mountpoint — the agent edits files with the normal file tools at the mountpoint.
 
@@ -125,7 +125,7 @@ User command: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmoun
 - Data lives in `$DSH_HOME/ssh/` (directory 0700): `hosts.json` + `jobs.json` at 0600, `keys/` at 0700, a plugin-private `known_hosts`, ControlMaster sockets in `cm/`.
 - Secrets are **never** returned to the model/UI/logs: the UI only sees a "secret stored" flag, and leaving the secret field empty when editing a host keeps the existing secret.
 - Every command runs `ssh`/`scp` via argument arrays (no local shell string building); host/username are strictly validated against option injection. A remote command is a shell command by the tool's very nature — what the agent can run on the remote is exactly what that SSH user can run, so use a least-privilege user for important hosts.
-- Host keys: `StrictHostKeyChecking=accept-new` by default (first connection pins the key into the plugin's `known_hosts`; a later key change is blocked). Set `strictHostKeyChecking: "yes"` in config for stricter behavior (pin manually first).
+- Host keys (0.3.4): default `hostKeyPolicy: "prompt"` — the plugin keeps its own `known_hosts` (0600, never your `~/.ssh/known_hosts`), and a new host's key must be confirmed by fingerprint in Settings > SSH (**Test connection** or **Trust host key**) before ssh/scp/sshfs run with `StrictHostKeyChecking=yes`. Agent tools refuse untrusted hosts with a clear message; they never silently accept a first key. If a key later **changes**, connections fail closed naming the trusted and newly presented fingerprints — use **Reset host key** on the host card, then re-confirm, only if the server was legitimately rebuilt. `hostKeyPolicy: "accept-new"` restores the pre-0.3.4 auto-pin-on-first-use; `"off"` disables checking (not recommended). The legacy `strictHostKeyChecking` config still maps onto these policies.
 - Killing a job verifies the `/proc/<pid>/cmdline` marker contains that job's own `run.sh` — a recycled pid is never killed by mistake.
 - The Settings routes are not behind dsh's token gate, so they carry a same-origin guard; responses are always redacted.
 
@@ -139,8 +139,9 @@ User command: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmoun
 | `maxTimeoutSeconds` | 3600 | Timeout ceiling |
 | `maxOutputBytes` | 65536 | Output cap per stream (middle-truncated, marked) |
 | `connectionReuse` | `true` | Reuse connections via ControlMaster |
+| `hostKeyPolicy` | `prompt` | `prompt` = confirm fingerprint in Settings first; `accept-new` = auto-pin first key; `off` = no checking |
 
-Add via `cordis.patch.yml` when needed: `maxWorkspaceFileBytes` (1 MB), `workspaceIgnoreDirs`, `maxTransferBytes` (512 MB), `strictHostKeyChecking`, `remoteJobDir` (`.dsh-ssh/jobs`), `sshBinary`/`scpBinary`/`sshfsBinary`/`fusermountBinary`, `unregisterWorkspaceOnUnmount` (default `false` = keep the workspace registration on unmount).
+Add via `cordis.patch.yml` when needed: `hostKeyPolicy` (`prompt` default | `accept-new` | `off`), `maxWorkspaceFileBytes` (1 MB), `workspaceIgnoreDirs`, `maxTransferBytes` (512 MB), `remoteJobDir` (`.dsh-ssh/jobs`), `sshBinary`/`scpBinary`/`sshfsBinary`/`fusermountBinary`, `unregisterWorkspaceOnUnmount` (default `false` = keep the workspace registration on unmount).
 
 ## Known limitations
 
