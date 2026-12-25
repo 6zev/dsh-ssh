@@ -63,7 +63,23 @@ if (blob && knownHosts && strict && strict !== 'no') {
   }
 }
 if (args.includes('-N')) {
-  // Tunnel mode: stay alive until killed (forwarding itself is faked).
+  // Tunnel mode: like real ssh -v, bind the local/dynamic listen
+  // socket (or report remote-forward success) and print the verbose
+  // establishment marker, then stay alive until killed.
+  const specOf = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ''; };
+  const listenSpec = specOf('-L') || specOf('-D');
+  if (listenSpec) {
+    const parts = listenSpec.split(':');
+    const server = require('node:net').createServer((s) => s.end());
+    server.listen(Number(parts[1]), parts[0], () => {
+      console.error('debug1: Local forwarding listening on ' + parts[0] + ' port ' + parts[1] + '.');
+      console.error('debug1: Entering interactive session.');
+    });
+    server.on('error', (e) => { console.error('bind: ' + e.message); process.exit(255); });
+  } else {
+    console.error('debug1: remote forward success for: ' + specOf('-R'));
+    console.error('debug1: Entering interactive session.');
+  }
   setInterval(() => {}, 1000);
 } else {
 const child = spawnSync('sh', ['-c', command], {
