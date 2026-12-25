@@ -6,6 +6,7 @@ import { Store } from '../lib/store.js';
 import { SshRunner } from '../lib/ssh.js';
 import { MountManager } from '../lib/mount.js';
 import { RemoteWorkspaceManager } from '../lib/workspace.js';
+import { TunnelManager } from '../lib/tunnel.js';
 
 // Fake OpenSSH: `ssh [opts] user@host <remote command>` runs the command
 // with sh -c and HOME pointed at a sandbox "remote" dir, so job
@@ -25,7 +26,7 @@ const positional = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '-p') { port = args[++i]; continue; }
-  if (a === '-i') { i++; continue; }
+  if (a === '-i' || a === '-F' || a === '-L' || a === '-R' || a === '-D') { i++; continue; }
   if (a === '-o') {
     const v = args[++i] || '';
     if (v.startsWith('StrictHostKeyChecking=')) strict = v.slice(22);
@@ -61,11 +62,16 @@ if (blob && knownHosts && strict && strict !== 'no') {
     }
   }
 }
+if (args.includes('-N')) {
+  // Tunnel mode: stay alive until killed (forwarding itself is faked).
+  setInterval(() => {}, 1000);
+} else {
 const child = spawnSync('sh', ['-c', command], {
   env: { ...process.env, HOME: process.env.FAKE_REMOTE_HOME },
   stdio: 'inherit',
 });
 process.exit(child.status ?? 1);
+}
 `;
 
 // Fake ssh-keyscan: prints the currently presented key for the host.
@@ -199,9 +205,10 @@ export function makeSandbox(t, configOverrides = {}) {
   const runner = new SshRunner(store, config, env);
   const mount = new MountManager({ store, runner, config, env, logger: { info() {}, warn() {} } });
   const remoteWs = new RemoteWorkspaceManager({ store, runner, config, env, logger: { info() {}, warn() {} } });
+  const tunnels = new TunnelManager({ store, runner, config, env, logger: { info() {}, warn() {} } });
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return {
-    root, remoteHome, env, config, store, runner, mount, remoteWs, logFile, sshStub, scpStub,
+    root, remoteHome, env, config, store, runner, mount, remoteWs, tunnels, logFile, sshStub, scpStub,
     keyscanStub, hostkeyBlobFile,
     sshfsStub, fusermountStub, mountLogFile, procMountsFile, busyFile,
   };

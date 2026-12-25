@@ -1,6 +1,6 @@
 # dsh-ssh
 
-A DeepSeek Harness (dsh) plugin: manage SSH hosts in **Settings > SSH**, and give the agent tools to run commands, transfer files, and **offload heavy or long-running jobs to a remote machine** (builds, downloads, training, long test runs) so the dsh host stays unloaded. Jobs run detached on the remote — they survive SSH disconnects and dsh restarts. Since 0.3.0 there are also **remote workspaces with no mount**: bind one host + remote directory as a workspace and the agent reads/edits/searches/builds directly on the remote via the `ssh_ws_*` tools (core inspired by flymysql/dsh-remote, MIT — architecture learned, no code copied). Since 0.3.3 the **Select Workspace Directory** dialog gains a **Remote** tab (same directory-flow mechanism as flymysql/dsh-remote). The SSHFS mount path from 0.2.0 remains as a secondary option. Since 0.4.0 the Settings page is a small control panel: host cards with health status, a jobs panel, a remote-workspace manage list, quick exec, and import/export.
+A DeepSeek Harness (dsh) plugin: manage SSH hosts in **Settings > SSH**, and give the agent tools to run commands, transfer files, and **offload heavy or long-running jobs to a remote machine** (builds, downloads, training, long test runs) so the dsh host stays unloaded. Jobs run detached on the remote — they survive SSH disconnects and dsh restarts. Since 0.3.0 there are also **remote workspaces with no mount**: bind one host + remote directory as a workspace and the agent reads/edits/searches/builds directly on the remote via the `ssh_ws_*` tools (core inspired by flymysql/dsh-remote, MIT — architecture learned, no code copied). Since 0.3.3 the **Select Workspace Directory** dialog gains a **Remote** tab (same directory-flow mechanism as flymysql/dsh-remote). The SSHFS mount path from 0.2.0 remains as a secondary option. Since 0.4.0 the Settings page is a small control panel: host cards with health status, a jobs panel, a remote-workspace manage list, quick exec, and import/export. Since 0.5.0 hosts can sit behind a **ProxyJump** chain, and **SSH tunnels** (local/remote/SOCKS5) are managed from Settings, tools, and `/ssh tunnels`.
 
 ## Install
 
@@ -38,8 +38,32 @@ ssh-copy-id -p <port> <user>@<host>
 - **Offloaded jobs panel**: every detached job across hosts with status, start time and command; **Refresh** probes live status, **Logs** tails the remote log, **Kill** stops the process group.
 - **Remote workspaces list** (manage only — creation stays in Add workspace → Remote tab): bound host + directory, active marker, missing/disabled-host warnings, **Set active**, **Rename**, **Remove** (remote files untouched).
 - **Duplicate** copies a host under a fresh name/id (secrets copied locally, never exported).
-- **Import & export**: **Scan ~/.ssh/config** lists `Host` entries (wildcards skipped; only `HostName`/`Port`/`User`/`IdentityFile` are read — paths, never key material) and imports the selected ones as key-path/agent hosts, merging by name and warning on `ProxyJump` (not supported yet). **Export hosts JSON** produces a portable definition list with **secrets excluded**; **Import hosts JSON** merges by name, keeps existing secrets, and downgrades password/pasted-key auth to agent with a warning until you re-enter the secret.
+- **Import & export**: **Scan ~/.ssh/config** lists `Host` entries (wildcards skipped; only `HostName`/`Port`/`User`/`IdentityFile` are read — paths, never key material) and imports the selected ones as key-path/agent hosts, merging by name; `ProxyJump` is mapped onto the matching imported/configured host, or a placeholder host is created for an unknown hop (review its auth and trust its fingerprint). **Export hosts JSON** produces a portable definition list with **secrets excluded**; **Import hosts JSON** merges by name, keeps existing secrets, and downgrades password/pasted-key auth to agent with a warning until you re-enter the secret.
 - The **Select Workspace Directory** dialog gained breadcrumbs, recent remote folders (from existing workspaces), favorite folders (★, stored in browser local storage), host trust/latency in the picker, and Esc/Enter keyboard handling. Styling follows the host `--dsw-*` theme variables (light/dark automatic).
+
+## ProxyJump — hosts behind a jump host (0.5.0)
+
+Edit a host and pick **Jump host (ProxyJump)**: another configured host to connect through first. Chains are allowed (a jump host may itself jump, up to 5 hops; cycles and disabled hops are rejected with a named error). The host card shows the chain (`⛓ via bastion → inner`), and **every** transport honours it — exec, jobs, quick exec, health test, scp upload/download, remote-workspace browse/tools, SSHFS mount, and tunnels.
+
+Implementation: `-J` cannot carry per-hop user/port/key/password, so chains run through a generated OpenSSH config (`$DSH_HOME/ssh/ssh-config-<hash>.conf`, 0600, no secrets, pruned after a week) with one `Host` block per hop — its own auth and host-key policy — linked by `ProxyJump` and addressed by alias. Direct hosts keep the plain argv path. Password hops work: the askpass helper picks each hop's password by the prompt destination.
+
+Trust walks the chain: **Test** confirms fingerprints hop by hop in traversal order (the inner host's key is fetched *through* the chain, since it is usually unreachable directly), and agent tools refuse until every hop is trusted. A changed key on any hop fails closed.
+
+## SSH tunnels (0.5.0)
+
+**Settings > SSH > Tunnels** (or the **⇄ Tunnel** button on a host card) manages forwards as `ssh -N` processes:
+
+| Type | Meaning |
+|---|---|
+| Local (`-L`) | Listen on this machine → forward to `targetHost:targetPort` as seen from the remote |
+| Remote (`-R`) | Listen on the remote → forward to the target as seen from here |
+| Dynamic (`-D`) | SOCKS5 proxy on this machine, exit via the remote |
+
+- Listen port `0` auto-picks a free port (local/dynamic; the chosen port is shown on the card). **Copy endpoint** puts the address on the clipboard.
+- Tunnels honour ProxyJump chains and the fingerprint trust gate; start is refused for untrusted hosts. `ExitOnForwardFailure` makes bind errors fail fast with the log tail shown.
+- State persists in `$DSH_HOME/ssh/tunnels.json` (+ per-tunnel logs): running tunnels are re-adopted after a plugin reload (pid + cmdline marker verified before signalling), crashes restart with capped backoff (10 tries), and **Auto-start on dsh startup** brings flagged tunnels up with dsh.
+- Agent tools: `ssh_tunnels`, `ssh_tunnel_start`, `ssh_tunnel_stop`, `ssh_tunnel_create`. Commands: `/ssh tunnels`, `/ssh tunnel start|stop|restart <name>`.
+- **Security**: the default listen host is `127.0.0.1`. A non-loopback listen address (e.g. `0.0.0.0`) exposes the forwarded service — or a SOCKS proxy — to your network, so the form and the create tool require explicit confirmation (`allowPublicBind` for the agent, which it must only pass when you asked). Remote non-loopback binds additionally need `GatewayPorts clientspecified` on the server.
 
 ## Remote workspaces — no mount, the agent works on the remote (0.3.0)
 
@@ -125,14 +149,15 @@ Manual command: `/ssh workspace <name> [mount|unmount|remount|status]`. Agent to
 | `ssh_ws_read` / `ssh_ws_write` / `ssh_ws_edit` | Read/write/patch files in a remote workspace (relative paths, confined to the root) |
 | `ssh_ws_list` / `ssh_ws_search` | List the file tree / search names+content on the remote (ignore-aware) |
 | `ssh_ws_exec` / `ssh_ws_job_start` | Short command / heavy detached job with cwd inside the remote workspace |
+| `ssh_tunnels` / `ssh_tunnel_start` / `ssh_tunnel_stop` / `ssh_tunnel_create` | List/start/stop/define local, remote, and SOCKS5 tunnels |
 
 Example offload flow: the agent `ssh_upload`s sources → `ssh_job_start` runs the build → does other work → `ssh_job_logs` checks progress → `ssh_download`s the artifact. On the remote, a job lives in `~/<remoteJobDir>/<jobId>/` (`cmd.sh`, `log`, `pid`, `exit`); dsh-side state is kept in `$DSH_HOME/ssh/jobs.json`, so polling/killing still works after a dsh restart.
 
-User command: `/ssh status|hosts|jobs|test <name>|workspace <name> [mount|unmount|remount|status]|ws [list|create <name> <host> <remotePath>|use <name>|remove <name>]`.
+User command: `/ssh status|hosts|jobs|tunnels|tunnel start|stop|restart <name>|test <name>|workspace <name> [mount|unmount|remount|status]|ws [list|create <name> <host> <remotePath>|use <name>|remove <name>]`.
 
 ## Security & storage
 
-- Data lives in `$DSH_HOME/ssh/` (directory 0700): `hosts.json` + `jobs.json` at 0600, `keys/` at 0700, a plugin-private `known_hosts`, ControlMaster sockets in `cm/`.
+- Data lives in `$DSH_HOME/ssh/` (directory 0700): `hosts.json`, `jobs.json`, and `tunnels.json` at 0600, `keys/` at 0700, a plugin-private `known_hosts`, ControlMaster sockets in `cm/`, generated ProxyJump configs `ssh-config-<hash>.conf` (0600, no secrets), and tunnel logs in `tunnel-logs/`.
 - Secrets are **never** returned to the model/UI/logs: the UI only sees a "secret stored" flag, and leaving the secret field empty when editing a host keeps the existing secret.
 - Every command runs `ssh`/`scp` via argument arrays (no local shell string building); host/username are strictly validated against option injection. A remote command is a shell command by the tool's very nature — what the agent can run on the remote is exactly what that SSH user can run, so use a least-privilege user for important hosts.
 - Host keys (0.3.4): default `hostKeyPolicy: "prompt"` — the plugin keeps its own `known_hosts` (0600, never your `~/.ssh/known_hosts`), and a new host's key must be confirmed by fingerprint in Settings > SSH (**Test** or **Trust host key**) before ssh/scp/sshfs run with `StrictHostKeyChecking=yes`. Agent tools refuse untrusted hosts with a clear message; they never silently accept a first key. If a key later **changes**, connections fail closed naming the trusted and newly presented fingerprints — use **Reset host key** on the host card, then re-confirm, only if the server was legitimately rebuilt. `hostKeyPolicy: "accept-new"` restores the pre-0.3.4 auto-pin-on-first-use; `"off"` disables checking (not recommended). The legacy `strictHostKeyChecking` config still maps onto these policies.
@@ -158,7 +183,8 @@ Add via `cordis.patch.yml` when needed: `hostKeyPolicy` (`prompt` default | `acc
 - Not yet verified on a real dsh + real SSH server + real sshfs/FUSE (tests stub ssh/scp/sshfs/fusermount, but the job lifecycle runs for real through `setsid/nohup` in a sandbox; workspace registration is tested against a mock registry). On first use: test the connection, try a short job, then mount a small directory.
 - Automatic workspace registration needs a dsh with `ctx.workspaceRegistry`; on older versions, add the mountpoint as a workspace manually as described in the mount section.
 - The Remote tab needs the ui-workspace directory-flow slots; on a host without them the stock dialog stays and `/ssh ws create` is the path. The Local tab is a plain in-app browser (no native OS folder chooser).
-- Password auth needs OpenSSH ≥ 8.4 (`SSH_ASKPASS_REQUIRE`); key/agent auth is unaffected.
+- Password auth needs OpenSSH ≥ 8.4 (`SSH_ASKPASS_REQUIRE`); key/agent auth is unaffected. Password jump hops are supported via the same askpass mechanism.
+- Tunnel processes are detached: they keep running if dsh exits, and are re-adopted (or restarted, if desired/auto-start) on next load. Stopping a tunnel verifies the pid's cmdline marker first — a recycled pid is never killed. On non-Linux hosts without `/proc`, adoption falls back to pid liveness only.
 - Remote jobs assume POSIX sh + `base64`, `setsid`, `nohup` (Linux/macOS). Windows remotes do not support jobs yet.
 - No per-host command allowlist yet; control access with a least-privilege SSH user and by disabling hosts when not in use.
 

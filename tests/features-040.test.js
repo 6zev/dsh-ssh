@@ -103,7 +103,9 @@ test('ssh-config parse + import: wildcards skipped, duplicates updated, proxyjum
   const imported = await call('/dsh-ssh/import/ssh-config', 'POST', {});
   assert.deepEqual(imported.payload.result.created, ['via-jump']);
   assert.deepEqual(imported.payload.result.updated, ['gpu-box']);
-  assert.match(imported.payload.result.warnings.join(' '), /ProxyJump/);
+  // 0.5.0: ProxyJump maps to the imported/configured host instead of warning.
+  assert.equal(sb.store.getHostRecord('via-jump').jumpHostId,
+    sb.store.getHostRecord('gpu-box').id);
   const gpu = sb.store.getHostRecord('gpu-box');
   assert.equal(gpu.host, '203.0.113.9');
   assert.equal(gpu.auth, 'keyPath');

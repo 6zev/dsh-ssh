@@ -45,7 +45,8 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
     'ssh_job_logs', 'ssh_job_list', 'ssh_job_kill', 'ssh_upload', 'ssh_download',
     'ssh_workspace_mount', 'ssh_workspace_unmount', 'ssh_workspace_status',
     'ssh_workspaces', 'ssh_ws_read', 'ssh_ws_write', 'ssh_ws_edit', 'ssh_ws_list',
-    'ssh_ws_search', 'ssh_ws_exec', 'ssh_ws_job_start']) {
+    'ssh_ws_search', 'ssh_ws_exec', 'ssh_ws_job_start', 'ssh_tunnels', 'ssh_tunnel_start',
+    'ssh_tunnel_stop', 'ssh_tunnel_create']) {
     assert.ok(tools.has(name), `tool ${name}`);
   }
   assert.ok(commands.has('ssh'));
@@ -56,6 +57,7 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
     '/dsh-ssh/import/ssh-config', '/dsh-ssh/jobs',
     '/dsh-ssh/local/browse', '/dsh-ssh/picker', '/dsh-ssh/picker/browse', '/dsh-ssh/picker/create',
     '/dsh-ssh/remote-browse', '/dsh-ssh/remote-workspaces', '/dsh-ssh/status',
+    '/dsh-ssh/tunnels',
     '/dsh-ssh/workspace',
   ]);
   assert.equal(sections[0]?.name, 'dsh-ssh:guide');
