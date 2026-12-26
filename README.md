@@ -153,6 +153,8 @@ Manual command: `/ssh workspace <name> [mount|unmount|remount|status]`. Agent to
 | `ssh_ws_exec` / `ssh_ws_job_start` | Short command / heavy detached job with cwd inside the remote workspace |
 | `ssh_tunnels` / `ssh_tunnel_start` / `ssh_tunnel_stop` / `ssh_tunnel_create` | List/start/stop/define local, remote, and SOCKS5 tunnels |
 
+**Host references (0.5.3)**: wherever a host is named — tools, tunnels, workspace create, jump-host references, `/ssh` commands, quick exec — any alias works: exact display name (preferred), stable id, address, `user@host[:port]`, the name without its parenthetical suffix (`US 6-8` for `US 6-8 (107.175.127.199)`), the parenthetical content alone, case/whitespace variants, or a unique prefix/substring. `ssh_hosts` lists each host's `aliases`. A reference matching several hosts at the same strength is an ambiguity error listing the candidates (retry with the exact name/id); an unknown one lists the configured hosts. A wrong user or port never resolves to a configured host.
+
 Example offload flow: the agent `ssh_upload`s sources → `ssh_job_start` runs the build → does other work → `ssh_job_logs` checks progress → `ssh_download`s the artifact. On the remote, a job lives in `~/<remoteJobDir>/<jobId>/` (`cmd.sh`, `log`, `pid`, `exit`); dsh-side state is kept in `$DSH_HOME/ssh/jobs.json`, so polling/killing still works after a dsh restart.
 
 User command: `/ssh status|hosts|jobs|tunnels|tunnel start|stop|restart <name>|test <name>|workspace <name> [mount|unmount|remount|status]|ws [list|create <name> <host> <remotePath>|use <name>|remove <name>]`.
