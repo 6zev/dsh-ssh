@@ -124,8 +124,19 @@ test('client registers directoryFlow slots at priority -100 (dsh-remote mechanis
   assert.equal(closed.type(closed.props), null);
   const open = flow.render({ open: true, busy: false, onPicked: () => {}, onCancel: () => {} });
   const tree = open.type(open.props);
-  assert.equal(tree.props.role, 'dialog');
-  assert.equal(tree.props['aria-label'], 'Select Workspace Directory');
+  // Native-parity layout: overlay wraps the dialog card (like host Modal).
+  const findDialog = (node) => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (node.props?.role === 'dialog') return node;
+    for (const child of node.children ?? []) {
+      const found = findDialog(child);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const dialog = findDialog(tree);
+  assert.ok(dialog, 'dialog card present');
+  assert.equal(dialog.props['aria-label'], 'Select Workspace Directory');
   assert.equal(mod.__test.defaultWorkspaceName('~/My Project/', 'vps'), 'my-project');
   assert.equal(mod.__test.defaultWorkspaceName('~/', 'vps-sg'), 'vps-sg');
   // Settings section no longer contains the Remote workspaces block.

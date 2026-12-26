@@ -51,11 +51,11 @@ test('apply registers tools, /ssh command, routes, prompt guide', async (t) => {
   }
   assert.ok(commands.has('ssh'));
   assert.deepEqual(routes.map((r) => r.path).sort(), [
-    '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/duplicate',
+    '/dsh-ssh/clone', '/dsh-ssh/hosts', '/dsh-ssh/hosts/delete', '/dsh-ssh/hosts/duplicate',
     '/dsh-ssh/hosts/exec', '/dsh-ssh/hosts/hostkey', '/dsh-ssh/hosts/test',
     '/dsh-ssh/hosts/test-all', '/dsh-ssh/hosts/transfer',
     '/dsh-ssh/import/ssh-config', '/dsh-ssh/jobs',
-    '/dsh-ssh/local/browse', '/dsh-ssh/picker', '/dsh-ssh/picker/browse', '/dsh-ssh/picker/create',
+    '/dsh-ssh/local/browse', '/dsh-ssh/local/mkdir', '/dsh-ssh/picker', '/dsh-ssh/picker/browse', '/dsh-ssh/picker/create', '/dsh-ssh/picker/mkdir',
     '/dsh-ssh/remote-browse', '/dsh-ssh/remote-workspaces', '/dsh-ssh/status',
     '/dsh-ssh/tunnels',
     '/dsh-ssh/workspace',
