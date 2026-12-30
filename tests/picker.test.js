@@ -39,7 +39,7 @@ test('picker routes: enabled hosts redacted, browse, create returns placeholderP
 
   const picker = await call('/dsh-ssh/picker', 'GET');
   assert.equal(picker.status, 200);
-  assert.deepEqual(picker.payload.slots, ['sidebar.workspaces.directoryFlow','conversation.hero.workspace.directoryFlow','workspace.picker.directoryFlow']);
+  assert.deepEqual(picker.payload.slots, ['sidebar.workspaces.directoryFlow','conversation.hero.workspace.directoryFlow','workspace.picker.directoryFlow','workspace.dialogs.directoryFlow']);
   assert.deepEqual(picker.payload.hosts.map((h) => h.name), ['vps'], 'enabled only');
   assert.equal(JSON.stringify(picker.payload).includes('topsecret'), false);
   assert.equal(JSON.stringify(picker.payload).includes('password'), false);
@@ -111,6 +111,7 @@ test('client registers directoryFlow slots at priority -100 (dsh-remote mechanis
     'sidebar.workspaces.directoryFlow',
     'conversation.hero.workspace.directoryFlow',
     'workspace.picker.directoryFlow',
+    'workspace.dialogs.directoryFlow',
   ]);
   for (const injection of injections.slice(1)) {
     const reg = injection.register();
