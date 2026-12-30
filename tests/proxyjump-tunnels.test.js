@@ -209,7 +209,11 @@ test('tunnels: CRUD validation, public bind gate, port conflicts', async (t) => 
   assert.throws(() => sb.store.upsertTunnel({
     name: 'bad', hostId: 'nope', type: 'local', targetHost: 'x', targetPort: 1,
   }), /unknown SSH host/);
-  assert.throws(() => sb.store.deleteHost('vps'), /has tunnels/);
+  // 0.6.4: deleting a host cascades to its tunnels (route stops
+  // running tunnel processes first; store drops the records).
+  const deleted = sb.store.deleteHost('vps');
+  assert.equal(deleted.removed.tunnels, 2);
+  assert.equal(sb.store.listTunnels().length, 0);
 });
 
 test('tunnels: start/stop lifecycle, auto port, pid tracking, logs', async (t) => {

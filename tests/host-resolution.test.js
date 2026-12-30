@@ -182,7 +182,10 @@ test('resolution applies to workspaces, tunnels, jump refs, import, duplicate/de
   // the copy shares the endpoint, so the bare address is now ambiguous
   assert.throws(() => store.deleteHost('spare.example'), /ambiguous SSH host/);
   store.deleteHost(copy.id);
-  assert.deepEqual(store.deleteHost('spare'), { deleted: 'spare (spare.example)', id: spare.id });
+  assert.deepEqual(store.deleteHost('spare'), {
+    deleted: 'spare (spare.example)', id: spare.id,
+    removed: { jobs: 0, runningJobs: 0, tunnels: 0, workspaces: 0 },
+  });
   // job filter by any form
   store.addJob({ id: 'job-1', host: main.name, hostId: main.id, status: 'finished' });
   assert.equal(store.listJobs('107.175.127.199').length, 1);
